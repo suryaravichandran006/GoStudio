@@ -162,6 +162,24 @@ const MIGRATIONS: Array<{ version: number; sql: string }> = [
         AND kind = 'create_response' LIMIT 1), command_id);
       ALTER TABLE quota_ledger RENAME COLUMN command_id TO local_response_id;`,
   },
+  {
+    version: 5,
+    sql: `
+      CREATE TABLE IF NOT EXISTS recipes (
+        local_id TEXT PRIMARY KEY,
+        owner_session_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        prompt TEXT NOT NULL,
+        intent TEXT NOT NULL DEFAULT 'auto' CHECK(intent IN ('auto', 'image', 'video')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (owner_session_id) REFERENCES sessions(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_recipes_owner
+        ON recipes(owner_session_id, updated_at DESC);
+    `,
+  },
 ];
 
 let cachedDb: DatabaseSync | null = null;

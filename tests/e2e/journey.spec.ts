@@ -35,13 +35,13 @@ test("loading, empty and missing conversation states", async ({ page }) => {
   await expect(page.getByText("Loading conversation…")).toBeVisible();
   await expect(page.getByRole("button", { name: "Send prompt" })).toBeDisabled();
   release();
-  await expect(page.getByText("Server configuration required")).toBeVisible();
+  await expect(page.getByText("Creative engine unavailable")).toBeVisible();
   await checkLayout(page);
   await page.goto("/chat/00000000-0000-4000-8000-000000000000");
-  await expect(page.getByText("Conversation not found")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Conversation not found" })).toBeVisible();
   await checkLayout(page);
   await page.getByRole("button", { name: "Start a new conversation" }).click();
-  await expect(page.getByText("What's your next frame?")).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Make something worth a second look/i })).toBeVisible();
 });
 
 test("test-only network fixtures exercise retry, disconnect, clarification, preview and refine", async ({ page, isMobile }) => {
@@ -71,6 +71,7 @@ test("test-only network fixtures exercise retry, disconnect, clarification, prev
     const path = new URL(request.url()).pathname;
     if (path === "/api/session") return route.fulfill({ json: { configured: true, accessGranted: true,
       limits: { sessionStartsUsed: 0, sessionDailyStartLimit: 5, globalStartsUsed: 0, globalDailyStartLimit: 10 } } });
+    if (path === "/api/recipes") return route.fulfill({ json: { recipes: [] } });
     if (path === "/api/conversations") return route.fulfill({ json: request.method() === "GET"
       ? { conversations: snapshot ? [summary] : [] } : { conversation: summary } });
     if (path.endsWith("/messages")) {
@@ -144,6 +145,7 @@ test("access code errors, keyboard focus and exhausted quota", async ({ page }) 
       sessionStartsUsed: 3, sessionDailyStartLimit: 3, globalStartsUsed: 3, globalDailyStartLimit: 10,
     } } });
   });
+  await page.route("**/api/recipes", route => route.fulfill({ json: { recipes: [] } }));
   await page.route("**/api/conversations", route => route.fulfill({ json: { conversations: [] } }));
   await page.goto("/");
   const code = page.getByLabel("Demo access code", { exact: true });

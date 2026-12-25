@@ -5,12 +5,15 @@ import type {
   ArtifactFileDTO,
   ConversationDetailDTO,
   ConversationSummaryDTO,
+  CreativeIntent,
+  LibraryArtifactDTO,
   MessageAttachmentDTO,
   MessageDTO,
   NormalizedErrorDTO,
   ObservationState,
   OperationSummaryDTO,
   PendingInputDTO,
+  RecipeDTO,
   ResponsePhase,
   ResponseSnapshotDTO,
   ResponseStatus,
@@ -201,7 +204,12 @@ export function listOwnedConversations(ownerSessionId: string, limit = 50): Conv
               (SELECT r.status FROM responses r
                WHERE r.conversation_id = c.local_id
                  AND r.status IN ('starting','queued','in_progress','waiting_for_input','cancelling')
-               ORDER BY r.started_at DESC LIMIT 1) AS active_status
+               ORDER BY r.started_at DESC LIMIT 1) AS active_status,
+              (SELECT COUNT(*) FROM artifacts a
+               WHERE a.conversation_id = c.local_id) AS artifact_count,
+              (SELECT a.files_json FROM artifacts a
+               WHERE a.conversation_id = c.local_id AND a.kind = 'image'
+               ORDER BY a.created_at DESC, a.rowid DESC LIMIT 1) AS latest_image_files
        FROM conversations c
        WHERE c.owner_session_id = ? AND c.archived_at IS NULL
        ORDER BY c.updated_at DESC
@@ -213,16 +221,28 @@ export function listOwnedConversations(ownerSessionId: string, limit = 50): Conv
     created_at: string;
     updated_at: string;
     active_status: string | null;
+    artifact_count: number;
+    latest_image_files: string | null;
   }>;
 
-  return rows.map((r) => ({
-    localId: r.local_id,
-    title: r.title,
-    hasActiveResponse: Boolean(r.active_status),
-    activeStatus: (r.active_status as ResponseStatus | null) ?? null,
-    createdAt: r.created_at,
-    updatedAt: r.updated_at,
-  }));
+  return rows.map((r) => {
+    const files = safeJsonParse<ArtifactFileDTO[]>(r.latest_image_files, []);
+    const primary =
+      files.find((f) => f.role.toLowerCase() === "thumbnail") ??
+      files.find((f) => f.role.toLowerCase() === "primary") ??
+      files.find((f) => f.mimeType.startsWith("image/")) ??
+      null;
+    return {
+      localId: r.local_id,
+      title: r.title,
+      hasActiveResponse: Boolean(r.active_status),
+      activeStatus: (r.active_status as ResponseStatus | null) ?? null,
+      thumbnailUrl: primary?.url ?? null,
+      artifactCount: Number(r.artifact_count ?? 0),
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+    };
+  });
 }
 
 export function getOwnedConversationDetail(ownerSessionId: string, conversationId: string): ConversationDetailDTO {
@@ -662,4 +682,146 @@ export function updateCommandState(
     ownerSessionId,
     commandId,
   );
+}
+
+const MAX_RECIPES_PER_SESSION = 30;
+
+interface RecipeRow {
+  local_id: string;
+  owner_session_id: string;
+  name: string;
+  prompt: string;
+  intent: CreativeIntent;
+  created_at: string;
+  updated_at: string;
+}
+
+function mapRecipeRow(row: RecipeRow): RecipeDTO {
+  return {
+    localId: row.local_id,
+    name: row.name,
+    prompt: row.prompt,
+    intent: row.intent,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function listOwnedRecipes(ownerSessionId: string): RecipeDTO[] {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT local_id, owner_session_id, name, prompt, intent, created_at, updated_at
+       FROM recipes
+       WHERE owner_session_id = ?
+       ORDER BY updated_at DESC, rowid DESC
+       LIMIT ?`,
+    )
+    .all(ownerSessionId, MAX_RECIPES_PER_SESSION) as unknown as RecipeRow[];
+  return rows.map(mapRecipeRow);
+}
+
+export function createOwnedRecipe(
+  ownerSessionId: string,
+  input: { name: string; prompt: string; intent: CreativeIntent },
+): RecipeDTO {
+  const db = getDb();
+  const countRow = db
+    .prepare("SELECT COUNT(*) AS cnt FROM recipes WHERE owner_session_id = ?")
+    .get(ownerSessionId) as { cnt: number };
+  if (Number(countRow.cnt) >= MAX_RECIPES_PER_SESSION) {
+    throw new AppError({
+      status: 422,
+      code: "RECIPE_LIMIT_REACHED",
+      message: `You can save up to ${MAX_RECIPES_PER_SESSION} recipes per session. Delete an older recipe to save another.`,
+    });
+  }
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO recipes (local_id, owner_session_id, name, prompt, intent, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run(id, ownerSessionId, input.name, input.prompt, input.intent, now, now);
+
+  return {
+    localId: id,
+    name: input.name,
+    prompt: input.prompt,
+    intent: input.intent,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+export function updateOwnedRecipe(
+  ownerSessionId: string,
+  recipeId: string,
+  patch: { name?: string; prompt?: string; intent?: CreativeIntent },
+): RecipeDTO {
+  const db = getDb();
+  const existing = db
+    .prepare(
+      `SELECT local_id, owner_session_id, name, prompt, intent, created_at, updated_at
+       FROM recipes WHERE local_id = ? AND owner_session_id = ?`,
+    )
+    .get(recipeId, ownerSessionId) as unknown as RecipeRow | undefined;
+  if (!existing) {
+    throw new AppError({ status: 404, code: "RECIPE_NOT_FOUND", message: "Saved recipe not found." });
+  }
+  const now = new Date().toISOString();
+  const name = patch.name ?? existing.name;
+  const prompt = patch.prompt ?? existing.prompt;
+  const intent = patch.intent ?? existing.intent;
+  db.prepare(
+    `UPDATE recipes SET name = ?, prompt = ?, intent = ?, updated_at = ?
+     WHERE local_id = ? AND owner_session_id = ?`,
+  ).run(name, prompt, intent, now, recipeId, ownerSessionId);
+
+  return {
+    localId: recipeId,
+    name,
+    prompt,
+    intent,
+    createdAt: existing.created_at,
+    updatedAt: now,
+  };
+}
+
+export function deleteOwnedRecipe(ownerSessionId: string, recipeId: string): void {
+  const db = getDb();
+  const info = db
+    .prepare("DELETE FROM recipes WHERE local_id = ? AND owner_session_id = ?")
+    .run(recipeId, ownerSessionId);
+  if (Number(info.changes) === 0) {
+    throw new AppError({ status: 404, code: "RECIPE_NOT_FOUND", message: "Saved recipe not found." });
+  }
+}
+
+export function listOwnedLibraryArtifacts(ownerSessionId: string, limit = 60): LibraryArtifactDTO[] {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT a.local_id, a.local_response_id, a.conversation_id, a.owner_session_id,
+              a.provider_artifact_id, a.revision, a.kind, a.title, a.files_json, a.error,
+              a.created_at, a.updated_at,
+              c.title AS conversation_title,
+              (SELECT m.text FROM messages m
+               WHERE m.local_response_id = a.local_response_id AND m.role = 'user'
+               ORDER BY m.created_at ASC LIMIT 1) AS prompt_hint
+       FROM artifacts a
+       JOIN conversations c ON c.local_id = a.conversation_id
+       WHERE a.owner_session_id = ? AND c.archived_at IS NULL
+       ORDER BY a.created_at DESC, a.rowid DESC
+       LIMIT ?`,
+    )
+    .all(ownerSessionId, Math.min(Math.max(limit, 1), 120)) as unknown as Array<
+    ArtifactRow & { conversation_title: string; prompt_hint: string | null }
+  >;
+
+  return rows.map((row) => ({
+    ...mapArtifactRow(row),
+    conversationId: row.conversation_id,
+    conversationTitle: row.conversation_title,
+    promptHint: row.prompt_hint ?? undefined,
+  }));
 }

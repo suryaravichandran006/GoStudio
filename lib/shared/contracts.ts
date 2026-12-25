@@ -153,8 +153,27 @@ export interface ConversationSummaryDTO {
   title: string;
   hasActiveResponse: boolean;
   activeStatus: ResponseStatus | null;
+  thumbnailUrl?: string | null;
+  artifactCount?: number;
   updatedAt: string;
   createdAt: string;
+}
+
+export type CreativeIntent = "auto" | "image" | "video";
+
+export interface RecipeDTO {
+  localId: string;
+  name: string;
+  prompt: string;
+  intent: CreativeIntent;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LibraryArtifactDTO extends ArtifactDTO {
+  conversationId: string;
+  conversationTitle: string;
+  promptHint?: string;
 }
 
 export interface ConversationDetailDTO {

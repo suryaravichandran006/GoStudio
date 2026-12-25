@@ -7,13 +7,17 @@ import type { AnswerInputPayload, PendingInputDTO } from "@/lib/shared/contracts
 interface PendingInputCardProps {
   pendingInput: PendingInputDTO;
   disabled?: boolean;
+  hasPendingSubmission?: boolean;
   onSubmit: (answer: AnswerInputPayload) => Promise<void>;
+  onRecover?: () => Promise<void>;
 }
 
 export function PendingInputCard({
   pendingInput,
   disabled = false,
+  hasPendingSubmission = false,
   onSubmit,
+  onRecover,
 }: PendingInputCardProps) {
   const [selected, setSelected] = useState<Record<string, string[]>>({});
   const [freeText, setFreeText] = useState<Record<string, string>>({});
@@ -38,6 +42,32 @@ export function PendingInputCard({
     });
   };
 
+  if (hasPendingSubmission && onRecover) {
+    return (
+      <div className="border-l-2 border-[var(--warning)] bg-[var(--warning-bg)] p-4 sm:p-5">
+        <p className="text-sm font-medium text-[var(--text-primary)]">Answer saved; resume needed</p>
+        <p className="mt-1 text-sm leading-relaxed text-[var(--text-secondary)]">
+          Your previous response was saved by the provider, but resuming execution needs a retry. This will not start a new job.
+        </p>
+        <button
+          type="button"
+          disabled={isBusy}
+          onClick={async () => {
+            setSubmitting(true);
+            try {
+              await onRecover();
+            } finally {
+              setSubmitting(false);
+            }
+          }}
+          className="mt-3.5 inline-flex min-h-[42px] items-center bg-[var(--text-primary)] px-4 text-sm font-medium text-[var(--bg-surface)] transition-colors hover:bg-[var(--accent)] disabled:opacity-50"
+        >
+          {submitting ? "Resuming…" : "Resume with saved answer"}
+        </button>
+      </div>
+    );
+  }
+
   if (pendingInput.kind === "approval" && pendingInput.approval) {
     const approval = pendingInput.approval;
     const handleDecision = async (decision: "approve" | "reject") => {
@@ -59,27 +89,34 @@ export function PendingInputCard({
     return (
       <section
         aria-label="Approval requested"
-        className="rounded-[12px] border border-[var(--accent)]/40 bg-[var(--bg-surface)] p-4"
+        className="border border-[var(--border-subtle)] border-l-[3px] border-l-[var(--accent)] bg-[var(--bg-surface)] p-5 shadow-[var(--shadow-card)]"
       >
-        <div className="flex items-start gap-2.5">
-          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
-          <div className="min-w-0 flex-1 space-y-1.5">
-            <h3 className="text-sm font-medium text-[var(--text-primary)]">{approval.title}</h3>
+        <div className="flex items-start gap-3">
+          <ShieldAlert className="mt-1 h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+          <div className="min-w-0 flex-1 space-y-2">
+            <p className="font-mono-meta text-[11px] uppercase tracking-[0.08em] text-[var(--accent)]">
+              Awaiting approval
+            </p>
+            <h3 className="font-display text-2xl leading-tight text-[var(--text-primary)]">
+              {approval.title}
+            </h3>
             {approval.description && (
               <p className="text-sm leading-relaxed text-[var(--text-secondary)]">{approval.description}</p>
             )}
             {approval.target && (
-              <p className="text-xs text-[var(--text-muted)]">Target: {approval.target}</p>
+              <p className="font-mono-meta text-xs text-[var(--text-muted)]">Target · {approval.target}</p>
             )}
-            <p className="text-xs text-[var(--text-secondary)]">{approval.costNote ?? "Approving this step may use additional credits."}</p>
+            {approval.costNote && (
+              <p className="text-xs text-[var(--text-muted)]">{approval.costNote}</p>
+            )}
             {localError && <p role="alert" className="text-xs text-[var(--danger)]">{localError}</p>}
-            <div className="flex flex-wrap items-center gap-2 pt-2">
+            <div className="flex flex-wrap items-center gap-2.5 pt-2">
               {approval.allowApprove && (
                 <button
                   type="button"
                   disabled={isBusy}
                   onClick={() => handleDecision("approve")}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-md bg-[var(--accent)] px-4 text-sm font-medium text-[var(--accent-fg)] transition-colors hover:bg-[var(--accent-hover)] disabled:opacity-50"
+                  className="inline-flex min-h-[42px] items-center gap-1.5 bg-[var(--accent)] px-5 text-sm font-medium text-[var(--accent-fg)] transition-colors hover:bg-[var(--accent-hover)] disabled:opacity-50"
                 >
                   <Check className="h-4 w-4" aria-hidden="true" />
                   Approve
@@ -90,7 +127,7 @@ export function PendingInputCard({
                   type="button"
                   disabled={isBusy}
                   onClick={() => handleDecision("reject")}
-                  className="inline-flex min-h-[40px] items-center rounded-md border border-[var(--border-subtle)] px-4 text-sm font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-50"
+                  className="inline-flex min-h-[42px] items-center border border-[var(--border-strong)] px-5 text-sm font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-50"
                 >
                   Reject
                 </button>
@@ -113,14 +150,9 @@ export function PendingInputCard({
       }));
 
       for (let i = 0; i < pendingInput.questions.length; i++) {
-        const q = pendingInput.questions[i]!;
         const a = answers[i]!;
         if (a.selectedOptionIds.length === 0 && !a.freeText) {
           setLocalError("Please choose an option or enter an answer for every question.");
-          return;
-        }
-        if (q.allowFreeText && !a.freeText && a.selectedOptionIds.length === 0) {
-          setLocalError("Please answer before continuing.");
           return;
         }
       }
@@ -143,15 +175,20 @@ export function PendingInputCard({
       <form
         onSubmit={handleSubmit}
         aria-label="Clarification requested"
-        className="rounded-[12px] border border-[var(--accent)]/35 bg-[var(--bg-surface)] p-4"
+        className="border border-[var(--border-subtle)] border-l-[3px] border-l-[var(--accent)] bg-[var(--bg-surface)] p-5 shadow-[var(--shadow-card)]"
       >
-        <div className="flex items-start gap-2.5">
-          <HelpCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+        <div className="flex items-start gap-3">
+          <HelpCircle className="mt-1 h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
           <div className="min-w-0 flex-1 space-y-4">
             <div>
-              <h3 className="text-sm font-medium text-[var(--text-primary)]">One detail before I continue</h3>
+              <p className="font-mono-meta text-[11px] uppercase tracking-[0.08em] text-[var(--accent)]">
+                Creative direction needed
+              </p>
+              <h3 className="font-display mt-1 text-2xl leading-tight text-[var(--text-primary)]">
+                One detail before I continue
+              </h3>
               {pendingInput.prompt && (
-                <p className="mt-1 text-sm leading-relaxed text-[var(--text-secondary)]">{pendingInput.prompt}</p>
+                <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-secondary)]">{pendingInput.prompt}</p>
               )}
             </div>
 
@@ -176,13 +213,13 @@ export function PendingInputCard({
                             disabled={isBusy}
                             aria-pressed={checked}
                             onClick={() => toggleOption(q.id, opt.id, q.allowMultiple)}
-                            className={`flex min-h-[40px] flex-col items-start rounded-md border px-3 py-2 text-left transition-colors disabled:opacity-50 ${
+                            className={`flex min-h-[44px] flex-col items-start border px-3.5 py-2.5 text-left transition-colors disabled:opacity-50 ${
                               checked
-                                ? "border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--text-primary)]"
+                                ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
                                 : "border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                             }`}
                           >
-                            <span className="text-sm font-medium">{opt.label}</span>
+                            <span className="text-sm font-medium text-[var(--text-primary)]">{opt.label}</span>
                             {opt.description && (
                               <span className="mt-0.5 text-xs text-[var(--text-muted)]">{opt.description}</span>
                             )}
@@ -194,16 +231,14 @@ export function PendingInputCard({
                   {q.allowFreeText && (
                     <input
                       type="text"
-                      maxLength={1000}
-                      aria-label={q.prompt}
                       disabled={isBusy}
                       value={freeText[q.id] ?? ""}
                       onChange={(e) => {
                         setLocalError(null);
                         setFreeText((prev) => ({ ...prev, [q.id]: e.target.value }));
                       }}
-                      placeholder={q.options.length > 0 ? "Or add your own answer…" : "Type your answer…"}
-                      className="mt-1 min-h-[40px] w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+                      placeholder={q.options.length > 0 ? "Or add your own direction…" : "Type your answer…"}
+                      className="mt-1 min-h-[44px] w-full border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
                     />
                   )}
                 </fieldset>
@@ -216,7 +251,7 @@ export function PendingInputCard({
               <button
                 type="submit"
                 disabled={isBusy}
-                className="inline-flex min-h-[40px] items-center rounded-md bg-[var(--accent)] px-4 text-sm font-medium text-[var(--accent-fg)] transition-colors hover:bg-[var(--accent-hover)] disabled:opacity-50"
+                className="inline-flex min-h-[42px] items-center bg-[var(--text-primary)] px-5 text-sm font-medium text-[var(--bg-surface)] transition-colors hover:bg-[var(--accent)] disabled:opacity-50"
               >
                 {submitting ? "Sending answer…" : "Continue"}
               </button>
@@ -228,7 +263,7 @@ export function PendingInputCard({
   }
 
   return (
-    <div className="rounded-[12px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 text-sm text-[var(--text-secondary)]">
+    <div className="border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-4 text-sm text-[var(--text-secondary)]">
       {pendingInput.prompt || "The agent asked for input that this version of FRAME cannot render yet."}
     </div>
   );

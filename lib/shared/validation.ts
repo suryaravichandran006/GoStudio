@@ -22,6 +22,20 @@ export const patchConversationSchema = z.object({
   archived: z.boolean().optional(),
 }).strict();
 
+export const creativeIntentSchema = z.enum(["auto", "image", "video"]);
+
+export const createRecipeSchema = z.object({
+  name: z.string().trim().min(1, "Give this recipe a short name.").max(60, "Name must be 60 characters or fewer."),
+  prompt: z.string().trim().min(1, "Enter a prompt to save.").max(MAX_PROMPT_CHARS, `Prompt must be ${MAX_PROMPT_CHARS} characters or fewer.`),
+  intent: creativeIntentSchema.default("auto"),
+}).strict();
+
+export const updateRecipeSchema = z.object({
+  name: z.string().trim().min(1, "Name cannot be empty.").max(60, "Name must be 60 characters or fewer.").optional(),
+  prompt: z.string().trim().min(1, "Prompt cannot be empty.").max(MAX_PROMPT_CHARS, `Prompt must be ${MAX_PROMPT_CHARS} characters or fewer.`).optional(),
+  intent: creativeIntentSchema.optional(),
+}).strict();
+
 export const sessionRequestSchema = z
   .object({
     accessCode: z.string().trim().max(200).optional(),

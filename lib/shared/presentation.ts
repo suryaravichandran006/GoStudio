@@ -100,23 +100,72 @@ export function groupConversationsByDate<T extends { updatedAt: string }>(
     .map(([label, list]) => ({ label, items: list }));
 }
 
-export const STARTER_PROMPTS = [
+export interface StarterPromptItem {
+  id: string;
+  frameNo: string;
+  category: string;
+  label: string;
+  prompt: string;
+  kind: "image" | "video";
+  imageUrl: string;
+  alt: string;
+  note?: string;
+}
+
+export const STARTER_PROMPTS: StarterPromptItem[] = [
   {
     id: "ceramic-product",
+    frameNo: "01",
+    category: "Product campaign",
     label: "Product photograph",
-    prompt: "Create a product photograph of a handmade blue ceramic mug on a sand-colored studio backdrop.",
-    kind: "image" as const,
+    prompt: "Create a minimalist studio product photograph of a handmade speckled blue ceramic mug on a warm travertine plinth with morning window shadows against a pale sand backdrop.",
+    kind: "image",
+    imageUrl: "/inspiration/product-campaign.jpg",
+    alt: "Example inspiration: blue ceramic mug on a travertine plinth in morning light",
   },
   {
     id: "botanical-poster",
+    frameNo: "02",
+    category: "Editorial still life",
     label: "Editorial poster",
-    prompt: "Create an editorial poster for a fictional botanical exhibition, with bold composition and no text.",
-    kind: "image" as const,
+    prompt: "Create an editorial fine-art still life of dried eucalyptus and terracotta poppy seed pods in a smoked glass vessel on warm linen paper, dramatic raking side light, Swiss exhibition aesthetic, no text.",
+    kind: "image",
+    imageUrl: "/inspiration/editorial-botanical.jpg",
+    alt: "Example inspiration: dried eucalyptus and poppy seed pods in smoked glass",
+  },
+  {
+    id: "image-transform",
+    frameNo: "03",
+    category: "Image transformation",
+    label: "Studio restyle",
+    prompt: "Restyle an attached object photograph into a contemporary studio still life on matte charcoal slate with soft overhead softbox lighting, tactile shadows, and crisp editorial detail.",
+    kind: "image",
+    imageUrl: "/inspiration/image-transform.jpg",
+    alt: "Example inspiration: brushed aluminum headphones and linen sketchbook on slate",
+    note: "Best with a reference",
   },
   {
     id: "studio-sunlight",
+    frameNo: "04",
+    category: "Cinematic motion",
     label: "Short video shot",
-    prompt: "Create a short cinematic shot of sunlight moving across a quiet studio window.",
-    kind: "video" as const,
+    prompt: "Create a short cinematic shot of late-afternoon sunlight moving slowly across a quiet minimalist concrete and pale oak studio interior, crisp window-mullion shadows, 35mm film aesthetic.",
+    kind: "video",
+    imageUrl: "/inspiration/cinematic-motion.jpg",
+    alt: "Example inspiration: sunlight casting window shadows across a quiet studio",
+    note: "Motion study",
   },
 ];
+
+export function formatPromptWithIntent(prompt: string, intent: "auto" | "image" | "video"): string {
+  const trimmed = prompt.trim();
+  if (!trimmed || intent === "auto") return trimmed;
+  if (intent === "image") {
+    return /\b(image|photo|photograph|poster|illustration|still life|render)\b/i.test(trimmed)
+      ? trimmed
+      : `Create an image: ${trimmed}`;
+  }
+  return /\b(video|clip|shot|animation|animate|motion|footage)\b/i.test(trimmed)
+    ? trimmed
+    : `Create a short video: ${trimmed}`;
+}

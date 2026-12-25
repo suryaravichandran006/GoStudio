@@ -24,8 +24,7 @@ export function ActivityIndicator({ response, onStop, onRecover, busyAction = fa
 
   const activeOp = [...response.operations].reverse().find((op) => op.status === "running" || op.status === "queued");
   const isInterrupted = response.observationState === "interrupted" && active;
-  const label = response.observationState === "reconnecting" ? "Checking the latest status…" :
-    response.hasPendingSubmission ? "Resume with your saved answer" : isInterrupted
+  const label = isInterrupted
     ? "Connection interrupted. Your generation may still be running."
     : activeOp?.label && response.status === "in_progress"
       ? activeOp.label
@@ -37,24 +36,24 @@ export function ActivityIndicator({ response, onStop, onRecover, busyAction = fa
     <div
       role="status"
       aria-live="polite"
-      className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2.5"
+      className="flex flex-wrap items-center justify-between gap-3 border-y border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3"
     >
-      <div className="flex min-w-0 items-center gap-2.5">
+      <div className="flex min-w-0 items-center gap-3">
         <span
           aria-hidden="true"
-          className={`h-2 w-2 shrink-0 rounded-full ${
+          className={`h-2.5 w-2.5 shrink-0 rounded-full ${
             isInterrupted || response.observationState === "pending_submission"
               ? "bg-[var(--warning)]"
               : response.status === "failed"
                 ? "bg-[var(--danger)]"
                 : active
-                  ? "activity-dot bg-[var(--accent)]"
+                  ? "activity-pulse bg-[var(--accent)]"
                   : "bg-[var(--text-muted)]"
           }`}
         />
-        <span className="min-w-0 break-words text-sm text-[var(--text-primary)]">{label}</span>
+        <span className="truncate text-sm font-medium text-[var(--text-primary)]">{label}</span>
         {elapsed && active && (
-          <span aria-hidden="true" className="tabular-nums shrink-0 text-xs text-[var(--text-muted)]">{elapsed}</span>
+          <span className="font-mono-meta shrink-0 text-xs text-[var(--text-muted)]">{elapsed}</span>
         )}
       </div>
 
@@ -64,10 +63,10 @@ export function ActivityIndicator({ response, onStop, onRecover, busyAction = fa
             type="button"
             disabled={busyAction}
             onClick={() => onRecover(response.localId)}
-            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50"
+            className="inline-flex min-h-[38px] items-center gap-1.5 border border-[var(--text-primary)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50"
           >
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            {response.hasPendingSubmission ? "Resume answer" : response.providerResponseId ? "Reconnect" : "Recover"}
+            {response.providerResponseId ? "Reconnect" : "Recover"}
           </button>
         )}
         {response.canCancel && (
@@ -75,7 +74,7 @@ export function ActivityIndicator({ response, onStop, onRecover, busyAction = fa
             type="button"
             disabled={busyAction}
             onClick={() => onStop(response.localId)}
-            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--danger)] hover:text-[var(--danger)] disabled:opacity-50"
+            className="inline-flex min-h-[38px] items-center gap-1.5 border border-[var(--border-strong)] bg-[var(--bg-workspace)] px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--danger)] hover:text-[var(--danger)] disabled:opacity-50"
           >
             <Square className="h-3 w-3 fill-current" aria-hidden="true" />
             Stop

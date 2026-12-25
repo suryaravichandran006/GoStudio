@@ -1,13 +1,15 @@
 "use client";
 
 import React, { useState } from "react";
-import { Download, ExternalLink, Maximize2, RefreshCw, Sparkles, AlertCircle, Film, Image as ImageIcon } from "lucide-react";
+import { Download, ExternalLink, Maximize2, RefreshCw, AlertCircle, Film, Image as ImageIcon, CornerDownRight } from "lucide-react";
 import type { ArtifactDTO } from "@/lib/shared/contracts";
 import { extensionForMime, sanitizeDisplayFilename } from "@/lib/shared/validation";
 
 interface ArtifactCardProps {
   artifact: ArtifactDTO;
   promptHint?: string;
+  frameIndex?: string;
+  isRefined?: boolean;
   onOpen: (artifact: ArtifactDTO) => void;
   onRefine: (artifact: ArtifactDTO) => void;
   onRefresh: (artifactId: string) => Promise<void>;
@@ -17,6 +19,8 @@ interface ArtifactCardProps {
 export function ArtifactCard({
   artifact,
   promptHint,
+  frameIndex,
+  isRefined = false,
   onOpen,
   onRefine,
   onRefresh,
@@ -44,16 +48,17 @@ export function ArtifactCard({
   };
 
   return (
-    <figure className="group flex flex-col overflow-hidden rounded-[12px] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-      <div className="relative flex min-h-[200px] items-center justify-center bg-[#0c0d0b]">
+    <figure className="plate-reveal group flex flex-col overflow-hidden border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-[var(--shadow-card)]">
+      {/* Gallery charcoal mat makes generated photos & film frames the hero */}
+      <div className="relative flex min-h-[220px] items-center justify-center bg-[var(--bg-media-mat)]">
         {!primary || mediaFailed ? (
-          <div className="flex flex-col items-center gap-3 px-6 py-10 text-center">
-            <AlertCircle className="h-5 w-5 text-[var(--warning)]" aria-hidden="true" />
+          <div className="flex flex-col items-center gap-3 px-6 py-12 text-center">
+            <AlertCircle className="h-5 w-5 text-[#f0b45a]" aria-hidden="true" />
             <div className="space-y-1">
-              <p className="text-sm font-medium text-[var(--text-primary)]">
+              <p className="text-sm font-medium text-[var(--text-on-dark)]">
                 {mediaFailed ? "Preview unavailable" : "File no longer attached"}
               </p>
-              <p className="max-w-xs text-xs leading-relaxed text-[var(--text-secondary)]">
+              <p className="max-w-xs text-xs leading-relaxed text-[#bdb7ac]">
                 {artifact.error || "The media link may have expired. Refresh to check for an updated link."}
               </p>
             </div>
@@ -61,7 +66,7 @@ export function ArtifactCard({
               type="button"
               onClick={handleRefresh}
               disabled={refreshing}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-50"
+              className="inline-flex min-h-[38px] items-center gap-1.5 border border-[#45413b] px-3.5 py-1.5 text-xs font-medium text-[var(--text-on-dark)] transition-colors hover:border-[var(--text-on-dark)] disabled:opacity-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} aria-hidden="true" />
               {refreshing ? "Refreshing…" : "Refresh link"}
@@ -71,7 +76,7 @@ export function ArtifactCard({
           <button
             type="button"
             onClick={() => onOpen(artifact)}
-            className="block w-full cursor-zoom-in focus-visible:outline-offset-[-2px]"
+            className="block w-full cursor-zoom-in focus-visible:outline-offset-[-3px]"
             aria-label={`Open full preview of ${altText}`}
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -80,7 +85,7 @@ export function ArtifactCard({
               alt={altText}
               loading="lazy"
               onError={() => setMediaFailed(true)}
-              className="mx-auto max-h-[520px] w-full object-contain"
+              className="mx-auto max-h-[420px] w-full object-contain transition-transform duration-300 group-hover:scale-[1.006]"
             />
           </button>
         ) : artifact.kind === "video" ? (
@@ -91,19 +96,19 @@ export function ArtifactCard({
             playsInline
             preload="metadata"
             onError={() => setMediaFailed(true)}
-            className="max-h-[520px] w-full bg-black object-contain"
+            className="max-h-[540px] w-full bg-black object-contain"
           >
             Your browser cannot play this video inline.
           </video>
         ) : (
-          <div className="flex flex-col items-center gap-3 px-6 py-10 text-center">
-            <p className="text-sm font-medium text-[var(--text-primary)]">Unsupported preview format</p>
-            <p className="text-xs text-[var(--text-secondary)]">{primary.mimeType}</p>
+          <div className="flex flex-col items-center gap-3 px-6 py-12 text-center">
+            <p className="text-sm font-medium text-[var(--text-on-dark)]">Unsupported preview format</p>
+            <p className="font-mono-meta text-xs text-[#bdb7ac]">{primary.mimeType}</p>
             <a
               href={primary.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+              className="inline-flex min-h-[38px] items-center gap-1.5 border border-[#45413b] px-3.5 py-1.5 text-xs font-medium text-[var(--text-on-dark)] transition-colors hover:border-[var(--text-on-dark)]"
             >
               <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
               Open original
@@ -113,21 +118,36 @@ export function ArtifactCard({
       </div>
 
       {artifact.error && primary && !mediaFailed && (
-        <div className="border-t border-[var(--border-subtle)] bg-[var(--warning-bg)] px-3 py-2 text-xs text-[var(--warning)]">
+        <div className="border-t border-[var(--border-subtle)] bg-[var(--warning-bg)] px-3.5 py-2 text-xs text-[var(--warning)]">
           {artifact.error}
         </div>
       )}
 
-      <figcaption className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] px-3 py-2.5">
-        <div className="flex min-w-0 items-center gap-2 text-xs text-[var(--text-secondary)]">
-          {artifact.kind === "video" ? (
-            <Film className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
-          ) : (
-            <ImageIcon className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+      {/* Crisp archival contact-sheet caption bar */}
+      <figcaption className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2.5">
+        <div className="flex min-w-0 items-center gap-2.5 text-xs text-[var(--text-secondary)]">
+          {frameIndex && (
+            <span className="font-mono-meta text-[11px] text-[var(--text-muted)]">{frameIndex}</span>
           )}
-          <span className="truncate">
-            {artifact.kind === "video" ? "Video" : artifact.kind === "image" ? "Image" : "File"}
-            {primary?.mimeType ? ` · ${primary.mimeType.split("/")[1]?.toUpperCase() ?? primary.mimeType}` : ""}
+          <span className="inline-flex items-center gap-1.5 truncate">
+            {artifact.kind === "video" ? (
+              <Film className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+            ) : (
+              <ImageIcon className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+            )}
+            <span className="truncate font-medium text-[var(--text-primary)]">
+              {artifact.title || (artifact.kind === "video" ? "Video plate" : artifact.kind === "image" ? "Image plate" : "File")}
+            </span>
+            {primary?.mimeType && (
+              <span className="font-mono-meta text-[11px] text-[var(--text-muted)]">
+                {primary.mimeType.split("/")[1]?.toUpperCase() ?? primary.mimeType}
+              </span>
+            )}
+            {isRefined && (
+              <span className="font-mono-meta text-[10px] uppercase tracking-[0.06em] text-[var(--accent)]">
+                Refined
+              </span>
+            )}
           </span>
         </div>
 
@@ -139,7 +159,7 @@ export function ArtifactCard({
                 onClick={() => onOpen(artifact)}
                 aria-label="Expand media"
                 title="Expand"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                className="inline-flex h-9 w-9 items-center justify-center text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
               >
                 <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -150,7 +170,7 @@ export function ArtifactCard({
                 rel="noopener noreferrer"
                 aria-label="Open or download original media"
                 title="Open original / download"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                className="inline-flex h-9 w-9 items-center justify-center text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
               </a>
@@ -160,9 +180,9 @@ export function ArtifactCard({
             type="button"
             onClick={() => onRefine(artifact)}
             disabled={disableRefine}
-            className="ml-1 inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-workspace)] px-2.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50"
+            className="ml-1 inline-flex h-9 items-center gap-1.5 border border-[var(--text-primary)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-fg)] disabled:cursor-not-allowed disabled:border-[var(--border-subtle)] disabled:text-[var(--text-muted)] disabled:hover:bg-[var(--bg-surface)]"
           >
-            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            <CornerDownRight className="h-3.5 w-3.5" aria-hidden="true" />
             Refine
           </button>
         </div>

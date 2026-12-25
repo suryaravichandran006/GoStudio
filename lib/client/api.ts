@@ -4,6 +4,9 @@ import type {
   ArtifactDTO,
   ConversationDetailDTO,
   ConversationSummaryDTO,
+  CreativeIntent,
+  LibraryArtifactDTO,
+  RecipeDTO,
   ResponseSnapshotDTO,
   SessionStatusDTO,
   StreamEventPayload,
@@ -183,6 +186,49 @@ export async function uploadReferenceImage(file: File): Promise<UploadedReferenc
     body: form,
   });
   return res.upload;
+}
+
+export async function listLibraryArtifacts(): Promise<LibraryArtifactDTO[]> {
+  const res = await requestJson<{ artifacts: LibraryArtifactDTO[] }>("/api/artifacts", {
+    cache: "no-store",
+  });
+  return res.artifacts;
+}
+
+export async function listRecipes(): Promise<RecipeDTO[]> {
+  const res = await requestJson<{ recipes: RecipeDTO[] }>("/api/recipes", {
+    cache: "no-store",
+  });
+  return res.recipes;
+}
+
+export async function createRecipe(input: {
+  name: string;
+  prompt: string;
+  intent: CreativeIntent;
+}): Promise<RecipeDTO> {
+  const res = await requestJson<{ recipe: RecipeDTO }>("/api/recipes", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+  return res.recipe;
+}
+
+export async function updateRecipe(
+  id: string,
+  patch: { name?: string; prompt?: string; intent?: CreativeIntent },
+): Promise<RecipeDTO> {
+  const res = await requestJson<{ recipe: RecipeDTO }>(`/api/recipes/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(patch),
+  });
+  return res.recipe;
+}
+
+export async function deleteRecipe(id: string): Promise<void> {
+  await requestJson<{ deleted: boolean }>(`/api/recipes/${id}`, {
+    method: "DELETE",
+  });
 }
 
 /**

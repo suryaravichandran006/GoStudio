@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
-import { Download, ExternalLink, Sparkles, X } from "lucide-react";
+import { CornerDownRight, Download, ExternalLink, X } from "lucide-react";
 import type { ArtifactDTO } from "@/lib/shared/contracts";
 import { extensionForMime, sanitizeDisplayFilename } from "@/lib/shared/validation";
 
@@ -58,18 +58,18 @@ export function ArtifactModal({ artifact, onClose, onRefine, disableRefine = fal
       role="dialog"
       aria-modal="true"
       aria-label={artifact.title || "Media preview"}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-3 sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#11100e]/92 p-3 sm:p-6"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex max-h-[94dvh] w-full max-w-5xl flex-col overflow-hidden rounded-[16px] border border-[var(--border-subtle)] bg-[var(--bg-sidebar)]">
-        <div className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-4 py-3">
+      <div className="flex max-h-[94dvh] w-full max-w-5xl flex-col overflow-hidden border border-[#3a3630] bg-[#161513] text-[var(--text-on-dark)]">
+        <div className="flex items-center justify-between gap-3 border-b border-[#2c2924] px-4 py-3 sm:px-5">
           <div className="min-w-0">
-            <p className="truncate text-sm font-medium text-[var(--text-primary)]">
+            <p className="font-display truncate text-xl leading-tight">
               {artifact.title || (artifact.kind === "video" ? "Generated video" : "Generated image")}
             </p>
-            <p className="text-xs text-[var(--text-muted)]">
+            <p className="font-mono-meta text-[11px] uppercase tracking-[0.06em] text-[#a9a296]">
               {primary.mimeType}
             </p>
           </div>
@@ -78,35 +78,34 @@ export function ArtifactModal({ artifact, onClose, onRefine, disableRefine = fal
             type="button"
             onClick={onClose}
             aria-label="Close preview"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-md text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            className="inline-flex h-10 w-10 items-center justify-center border border-[#35312b] text-[#d7d1c7] transition-colors hover:border-[var(--text-on-dark)] hover:text-white"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-[#0b0c0a] p-3 sm:p-6">
+        <div className="flex min-h-[240px] flex-1 items-center justify-center overflow-auto bg-[#0c0b0a] p-4 sm:p-8">
           {artifact.kind === "image" ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={primary.url}
               alt={artifact.title || "Generated image preview"}
-              className="max-h-[72dvh] max-w-full object-contain"
+              className="max-h-[70dvh] max-w-full object-contain"
             />
           ) : artifact.kind === "video" ? (
             <video
               ref={videoRef}
-              aria-label={artifact.title || "Generated video preview"}
               src={primary.url}
               controls
               playsInline
-              className="max-h-[72dvh] max-w-full bg-black object-contain"
+              className="max-h-[70dvh] max-w-full bg-black object-contain"
             />
           ) : (
             <a
               href={primary.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 rounded-md border border-[var(--border-subtle)] px-4 py-2 text-sm text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+              className="inline-flex items-center gap-2 border border-[#45413b] px-4 py-2 text-sm text-[var(--text-on-dark)] hover:border-white"
             >
               <ExternalLink className="h-4 w-4" aria-hidden="true" />
               Open file
@@ -114,12 +113,12 @@ export function ArtifactModal({ artifact, onClose, onRefine, disableRefine = fal
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border-subtle)] px-4 py-3">
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[#2c2924] px-4 py-3 sm:px-5">
           <a
             href={primary.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] px-3.5 text-sm text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+            className="inline-flex min-h-[42px] items-center gap-1.5 border border-[#3d3933] px-3.5 text-sm text-[#e6e1d7] transition-colors hover:border-white"
           >
             <ExternalLink className="h-4 w-4" aria-hidden="true" />
             Open original
@@ -129,7 +128,7 @@ export function ArtifactModal({ artifact, onClose, onRefine, disableRefine = fal
             download={filename}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] px-3.5 text-sm text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+            className="inline-flex min-h-[42px] items-center gap-1.5 border border-[#3d3933] px-3.5 text-sm text-[#e6e1d7] transition-colors hover:border-white"
           >
             <Download className="h-4 w-4" aria-hidden="true" />
             Download
@@ -141,10 +140,10 @@ export function ArtifactModal({ artifact, onClose, onRefine, disableRefine = fal
               onRefine(artifact);
               onClose();
             }}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-md bg-[var(--accent)] px-4 text-sm font-medium text-[var(--accent-fg)] transition-colors hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex min-h-[42px] items-center gap-1.5 bg-[var(--accent)] px-4 text-sm font-medium text-[var(--accent-fg)] transition-colors hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <Sparkles className="h-4 w-4" aria-hidden="true" />
-            Refine in chat
+            <CornerDownRight className="h-4 w-4" aria-hidden="true" />
+            Refine in studio
           </button>
         </div>
       </div>

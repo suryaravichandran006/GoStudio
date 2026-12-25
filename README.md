@@ -1,91 +1,84 @@
 # FRAME
 
-FRAME lets creators describe a visual, inspect the result and refine a selected image in the same conversation using the fal Agent SDK.
+A conversational AI creative studio for creating images, directing motion, and refining every detail in one continuous conversation — powered by the **fal Agent SDK**.
 
-## Version 1 — Local prototype
+> Make something worth a second look.
 
-**Release status** · The browser and server paths have deterministic test coverage. A read-only Agent API check returned HTTP 403. Live generation, editing and playback remain unverified. See the [acceptance matrix](docs/IMPLEMENTATION_EVIDENCE.md) and the [product note](docs/PRODUCT_WRITEUP.md).
-
-[Desktop workspace](docs/screenshots/desktop.png) · [Mobile workspace](docs/screenshots/mobile.png) · Both show the actual first-run state without a key.
-
-### Implemented
-- **Real fal Agent SDK adapter (`@fal-ai/client@1.11.0-alpha.4`)** — server-only wrapper using `agent.responses.create`, `retrieve`, `stream`, `answer`, `cancel`, `artifacts.retrieve`, and `storage.upload`. Zero fake providers or sample substitutions in production.
-- **Conversational thread & persistent history** — create, reopen, rename, and remove conversations from history, scoped to an opaque HttpOnly session cookie backed by SQLite (`node:sqlite`, WAL mode).
-- **Separate create and observe lifecycle** — `POST /api/conversations/:id/messages` journals the exact SDK request and idempotency key inside a transaction *before* calling the provider; `GET /api/responses/:id/stream` observes existing responses via SSE (`snapshot`, `observation_error`, `heartbeat`, `end`) without ever starting paid work.
-- **Duplicate-safe recovery & cancellation** — identical command replays return the original job; mismatched replays return `409 Conflict`; lost acknowledgements recover with the exact saved request and idempotency key; `Stop` triggers explicit provider cancellation rather than faking local termination.
-- **Clarification & approval handling** — renders real `fal.input_request` payloads (single-select, multi-select, free text, and explicit approve/reject), validates answers server-side against fresh state, persists exact answers before submission, and supports `pending_submission` recovery.
-- **Iterative refinement & media inspection** — inline image/video cards preserving aspect ratio (`object-contain`), native video controls (`playsInline`, `preload="metadata"`), expandable lightbox modal (Escape/focus restoration), expired-link refresh, partial-error reporting, and **Refine** chips sending `fal.input_artifact` in the same fal conversation.
-- **Image upload & HTTPS reference URLs** — PNG/JPEG/WebP upload with magic-byte verification (`fal.storage.upload`, 1-day lifecycle) and validated HTTPS-only reference URLs (rejecting obvious private address literals, localhost and embedded credentials).
-- **Spend & access guardrails** — server-only `FAL_KEY`, production `DEMO_ACCESS_CODE` gate, per-session concurrency lock, global concurrency cap, durable daily start quotas (`quota_ledger`), and sanitized error redaction.
-- **Editorial studio UI** — responsive desktop (1440px) and mobile (320px–390px drawer) workspace, keyboard navigation, visible focus rings, draft-only starter prompts, smart auto-scroll with "Jump to latest", and honest status indicators.
-
-### Not yet live-verified / limited
-- **Live text-to-image (R1), refresh recovery (R2), artifact refinement (R3), video generation (R4), upload/URL edit (R5), live clarification (R6), live cancellation (R7)** — require a configured restricted `FAL_KEY` and approved test credit budget.
-- **Video starter prompt** — hidden by default (`NEXT_PUBLIC_ENABLE_VIDEO_STARTER=false`) until video access and budget are verified.
-- **Video file attachments** — deferred to V2 until supported storage/input paths are live-tested.
+![FRAME desktop workspace](docs/screenshots/desktop.png)
 
 ---
 
-## Version 2 — What Comes Next (Priority Order)
+## Version 1 — What Ships
 
-1. **Expanded media inputs and editing controls** — verified video uploads, cropping, masks, trim, and aspect controls once core iteration is live-validated.
-2. **Durable asset library and export** — cross-thread organisation, metadata search, longer retention, and reliable export beyond thread history.
-3. **Explicit model and generation settings** — optional speed/quality and resolution controls for experienced creators without overwhelming first-time users.
-4. **Saved skills and recipes** — reusable creative workflow templates for repeated campaign production.
-5. **Rich OpenUI forms, editable plans, and approvals** — visual multi-stage planning UI once native clarification/approval flows are validated.
-6. **User accounts, cross-device sync, and deletion controls** — stronger authentication, per-user billing caps, and explicit provider-side deletion tools before public launch.
-7. **Batch variations, comparison, and final selections** — side-by-side selection leveraging `selectFinalArtifacts` when comparing multiple concepts.
-8. **Audio / 3D and multimodal project workflows** — expand beyond image and video once those pipelines are dependable.
-9. **Collaboration and team sharing** — shared review links, comments, and team approvals.
+**Release status:** Engineering, visual design, accessibility, and deterministic test suites pass against the production build (`E2E_PRODUCTION=1`). A read-only fal Agent API check returned **HTTP 403 (account restricted/locked)**. Testing stayed at **$0.00**, so live generation, editing, and playback remain unverified until account access is restored. See [docs/IMPLEMENTATION_EVIDENCE.md](docs/IMPLEMENTATION_EVIDENCE.md).
+
+[Desktop workspace](docs/screenshots/desktop.png) · [Mobile workspace](docs/screenshots/mobile.png) · Both show the actual first-run state without a live key. Inspiration plates in the empty contact sheet are locally bundled static imagery (see [public/inspiration/PROVENANCE.md](public/inspiration/PROVENANCE.md)) and are clearly labeled as example inspiration — never as FRAME generations.
+
+### Implemented
+- **Real fal Agent SDK adapter (`@fal-ai/client@1.11.0-alpha.4`)** — server-only wrapper calling `agent.responses.create`, `retrieve`, `stream`, `answer`, `cancel`, `artifacts.retrieve`, and `storage.upload`. Zero fake providers or mock substitutions in production.
+- **Editorial contact-sheet workspace** — warm bone-paper canvas (`#F6F3EC`), charcoal gallery media matting (`#161513`), darkroom vermilion accent (`#C83E26`), locally bundled `Instrument Serif` + `DM Sans` + `JetBrains Mono` typography (`@fontsource`, zero external font CDN), and Swiss viewfinder aperture mark + SVG favicon.
+- **4-plate visual inspiration contact sheet** — draft-only starter plates (product campaign, editorial still life, image transformation, cinematic motion) that populate the composer without auto-spending.
+- **Creative brief composer** — multiline auto-grow input, lightweight `Auto | Image | Video` intent selector (transparently framing natural-language intent sent to fal), PNG/JPEG/WebP image upload with magic-byte checks, validated HTTPS reference URLs, drag-and-drop sheet, contextual refinement banner, and one-click save-as-recipe.
+- **Conversational thread & persistent history** — create, reopen, rename, and remove conversations from history, scoped to an opaque HttpOnly session cookie in SQLite (`node:sqlite`, WAL mode), displaying real artifact thumbnails when available.
+- **Creative Library & Saved Recipes (session-scoped)** — inspect real generated plates across conversations (never fictional gallery items), and save/edit/delete reusable prompt recipes that draft into the composer without spending credits.
+- **Separate create & observe lifecycle** — `POST /api/conversations/:id/messages` journals the exact SDK request and idempotency key inside a transaction *before* calling the provider; `GET /api/responses/:id/stream` observes existing responses via SSE (`snapshot`, `observation_error`, `heartbeat`, `end`) with bounded polling fallback.
+- **Duplicate-safe recovery, cancellation & input requests** — identical replays return the original job; mismatched payloads return `409`; lost acknowledgements recover with the exact saved request and idempotency key; `Stop` triggers explicit provider cancellation; native `fal.input_request` clarification & approval cards validate server-side and support `pending_submission` recovery.
+- **Spend, access & security guardrails** — server-only `FAL_KEY`, production `DEMO_ACCESS_CODE` gate, same-origin CSRF checks, bounded request bodies, fixed-window rate limits, per-session active lock, global concurrency cap, durable daily start quotas (`quota_ledger`), and credential redaction.
+- **Responsive & accessible** — tested across `360`, `390`, `768`, `1024`, `1440`, and `1920px`, with axe-core WCAG 2 A/AA and 2.1 AA checks, mobile drawer with Escape/focus restore, lightbox modal with Escape/focus restore, and reduced-motion support.
+
+### Optional Assignment Features Status
+
+| Feature | Status | Rationale |
+|---|---|---|
+| Streaming, image/video presentation, live activity, attachments, URLs, history, refinement, questions/approvals, download | Implemented (live verification blocked by fal HTTP 403) | Core creative workflow |
+| Saved creative recipes | **Implemented & verified locally** | High user value for repeatable briefs; zero paid spend |
+| Creative library | **Implemented & verified locally** | Reuses real artifact rows with session isolation |
+| Intent selector (`Auto` / `Image` / `Video`) | **Implemented & verified locally** | Lightweight natural-language framing sent honestly to Agent SDK |
+| Video attachments | **Deferred / live verification blocked** | Needs live testing of fal storage & video MIME limits |
+| Explicit model selection | **Deferred** | SDK exposes `agent.models.listAgentModels()`, currently HTTP 403; Auto default prevents premature complexity |
+| OpenUI forms | **Deferred to V2** | Custom accessible cards cover real `fal.input_request` shapes cleanly |
+| User accounts / login | **Deferred to V2** | Adds evaluator friction; session cookies + `DEMO_ACCESS_CODE` fit demo scope |
+| Audio / 3D generation | **Deferred to V2** | Kept outside V1 to protect image/video workflow focus |
+
+---
+
+## Version 2 — Prioritised Roadmap
+
+1. **Verified video attachments & editing controls** — crop, mask, trim, and video-input support once fal access is restored.
+2. **Explicit model & generation settings** — optional speed/quality and resolution controls for experienced creators.
+3. **Rich OpenUI forms & editable plans** — visual multi-stage planning UI once native clarification/approval flows are live-validated.
+4. **User accounts, cross-device sync & deletion controls** — stronger identity, billing limits, and explicit provider-side deletion tools.
+5. **Batch variations, comparison & final selections** — side-by-side comparison leveraging `selectFinalArtifacts`.
+6. **Audio / 3D & multimodal workflows** — broaden beyond image and video once those pipelines are dependable.
+7. **Collaboration & team sharing** — shared review links, comments, and team approvals.
 
 ---
 
 ## Quick Start
 
 ### Prerequisites
-- **Node.js** `22.22+` (tested on `v24.18.0`, which ships built-in `node:sqlite`)
+- **Node.js** `22.22+` (tested on `v24.18.0`, built-in `node:sqlite`)
 - **npm** `10+`
-- A restricted **fal Agent API key** for live generation (UI shell and deterministic tests run without one)
+- Restricted **fal Agent API key** for live generation (UI, recipes, library, and tests run at $0 without one)
 
-### Setup
+### Setup & Run
 ```bash
 npm ci
 test -f .env.local || cp .env.example .env.local
+npm run dev -- --hostname 127.0.0.1   # http://127.0.0.1:3000
 ```
 
-For a no-cost walkthrough leave `FAL_KEY` blank. The composer and examples work without a provider. Send and upload remain disabled.
-
-For live use, create a restricted key with the **AGENT** permission preset in [fal’s SDK setup guide](https://fal.ai/docs/documentation/agent/sdk). Enter it directly in `.env.local`. Keep the file private. Generate a fresh value separately for `SESSION_SECRET` and `DEMO_ACCESS_CODE` with `openssl rand -hex 32`. The production server requires both for paid actions. Enter the demo code in the browser when prompted. Only the operator needs the provider key.
-
-Run `npm run check:agent` to read the model list without submitting a job. If fal reports a locked account, resolve access with fal before trying a paid request. A successful read does not verify generation or storage permissions. Review [fal billing](https://fal.ai/docs/documentation/agent/access-and-pricing) first.
-
-### Run
-```bash
-npm run dev -- --hostname 127.0.0.1  # http://127.0.0.1:3000
-```
-
-SQLite is created and migrated automatically at `DATABASE_PATH`. Restart after changing environment variables. Stop the development server before building locally.
+Production build locally:
 ```bash
 npm run build
 npm start -- --hostname 127.0.0.1
 ```
 
-### Optional Live Smoke Check (Paid — Explicit Opt-In)
-This script bypasses the app quota ledger. Use it only with explicit spending approval. Each invocation starts a separate request. It runs a text-to-image call using the exact same `@fal-ai/client@1.11.0-alpha.4` SDK surface and prints redacted metadata:
+Optional SDK checks (requires active fal account):
 ```bash
-RUN_LIVE_SMOKE=1 npm run smoke:agent
+npm run check:agent                  # read-only model list check (no paid job)
+RUN_LIVE_SMOKE=1 npm run smoke:agent # paid single-image opt-in (bypasses app quota)
 ```
-
----
-
-## Usage
-
-1. Open `/` — click a starter to draft a prompt (never auto-sends) or type your own instruction.
-2. Optionally attach a PNG/JPEG/WebP image or an HTTPS direct image URL.
-3. Submit once — follow truthful provider status and elapsed time; click **Stop** to request provider cancellation.
-4. If the agent pauses for a clarification or approval, answer inline to resume the *same* response.
-5. Click **Expand** to inspect full-size media, **Download** / **Open original**, or **Refine** to attach that artifact (`fal.input_artifact`) into your next prompt in the same conversation.
-6. Refresh or reopen any thread from the sidebar — active responses automatically reconnect without starting a duplicate job.
 
 ---
 
@@ -106,68 +99,49 @@ flowchart LR
   A -->|Media Preview| G[Provider Media URL]
 ```
 
-- **Why separate create and observe?** Creating a paid task (`agent.responses.create`) and observing progress (`agent.responses.stream`) have different failure modes. Separating them lets FRAME persist the command journal, idempotency key, and accepted provider ID before opening a stream so a refresh can observe an existing request without creating another one.
-- **Why full snapshot replacement?** The fal Agent SDK emits atomic `AgentResponseView` snapshots with a per-response `sequence_number`. Persisting and rendering monotonically by sequence prevents duplicate text or duplicate artifact cards.
-- **Why `node:sqlite`?** Keeps the exercise self-contained with zero native build friction, transactional quota reservations, and durable command recovery across restarts. It is **not** meant for ephemeral serverless filesystems.
+**Why `@fal-ai/client@1.11.0-alpha.4`?** During verification, `latest` (`1.11.0`) and `alpha` (`1.11.0-alpha.6`) did **not** include `src/agent/`. Pinning `1.11.0-alpha.4` (matching official Agent SDK guides) provides the genuine typed Agent runtime.
+
+**Key endpoints:** `/api/health`, `/api/session`, `/api/conversations`, `/api/conversations/[id]`, `/api/conversations/[id]/messages`, `/api/responses/[id]`, `/api/responses/[id]/stream`, `/api/responses/[id]/answer`, `/api/responses/[id]/cancel`, `/api/responses/[id]/recover`, `/api/artifacts`, `/api/artifacts/[id]`, `/api/recipes`, `/api/recipes/[id]`, `/api/uploads`.
 
 ---
 
-## Configuration & Spend Guardrails
+## Configuration
 
 | Variable | Purpose | Default |
 |---|---|---|
-| `FAL_KEY` | Restricted server-side Agent API key | *(empty — UI shows setup state)* |
-| `SESSION_SECRET` | HMAC secret for opaque session cookie hashing | required for production generation (32+ characters) |
-| `DATABASE_PATH` | Persistent SQLite database path | `./data/frame.db` |
-| `DEMO_ACCESS_CODE` | Evaluator gate required for production generation | *(disabled)* |
+| `FAL_KEY` | Restricted server-side Agent API key | *(empty — UI shows calm unavailable state)* |
+| `SESSION_SECRET` | HMAC secret for session cookie hashing | required in prod for paid actions |
+| `DEMO_ACCESS_CODE` | Evaluator access gate | required in prod for paid actions |
+| `DATABASE_PATH` | Persistent SQLite path | `./data/frame.db` |
 | `MAX_ACTIVE_GENERATIONS` | Global concurrent active response cap | `2` |
 | `SESSION_DAILY_START_LIMIT` | Per-session daily generation starts | `5` |
 | `GLOBAL_DAILY_START_LIMIT` | Global daily generation starts | `15` |
 | `UPLOAD_MAX_BYTES` | Max image upload size in bytes | `10485760` (10 MiB) |
-| `NEXT_PUBLIC_ENABLE_VIDEO_STARTER` | Show video starter prompt after live verification | `false` |
-| `RUN_LIVE_SMOKE` | Must equal `1` to run paid `smoke:agent` script | `0` |
-
-> **Cost note:** Per-request quotas count *starts*, not guaranteed USD spend. Multi-step agent jobs and resumed approvals may incur additional provider charges; configure provider-side spending limits on the fal account directly.
+| `NEXT_PUBLIC_ENABLE_VIDEO_STARTER` | Legacy flag (video motion plate is now labeled `Motion`) | `false` |
+| `RUN_LIVE_SMOKE` | Must equal `1` for paid `smoke:agent` | `0` |
 
 ---
 
-The demo enforces UTC daily upload attempt limits of 12 per session and 60 globally. Per minute it accepts 120 authenticated API requests per session, 90 session POSTs and 12 unlock attempts across the instance. These fixed windows suit a small review group. Failed upload attempts count. Changing the access code invalidates previous grants.
-
-## Recovery and deployment
-
-If a stream drops, FRAME polls the known response up to three times. Reconnect reads the existing response. Recover reuses the saved command when acceptance is uncertain. Resume uses the exact saved answer. Stop requests cancellation, and charges may already have accrued. If a media URL expires, use Refresh link. Cross-origin downloads can open in a new tab, where you can save the original.
-
-Local review only. No hosted URL is provided. Use one persistent Node process with a writable SQLite volume. Keep development bound to loopback. Hosting also requires HTTPS, an access code, a strong session secret, provider spending controls and a proxy that preserves streaming.
-
-## Testing
+## Testing & Deployment
 
 ```bash
-npm run typecheck    # TypeScript strict check
-npm run lint         # ESLint
-npm run test         # Vitest unit + SQLite integration tests (test double adapter)
-npx playwright install chromium --only-shell
-npm run test:e2e     # Chromium desktop and mobile emulation
+npm run typecheck
+npm run lint
+npm run test
 npm run build
-E2E_PRODUCTION=1 npm run test:e2e  # starts the production build on port 3100
+E2E_PRODUCTION=1 npm run test:e2e
 npm audit
 ```
 
-Deterministic tests use an isolated test double conforming to `FalAgentAdapter` and never run against live paid endpoints. No mock provider is selectable in production.
-
----
-
-## Trade-offs & Known Limitations
-
-- **Alpha SDK pinning:** During implementation, `@fal-ai/client@1.11.0` (`latest`) and `1.11.0-alpha.6` (`alpha`) did not include `src/agent/`. We pinned `@fal-ai/client@1.11.0-alpha.4` exactly as documented in the fal Agent guides so the real Agent SDK types and runtime methods are present.
-- **Single-instance persistence:** SQLite on local disk fits a controlled prototype/demo. Horizontal scaling or Vercel serverless requires migrating the store to a managed SQL database.
-- **Session-scoped history:** History is tied to an HttpOnly cookie (30 days). Clearing cookies removes access; archiving from FRAME history does **not** delete provider-side resources.
-- **Media retention:** Generated and uploaded media URLs depend on fal retention policies; FRAME refreshes artifact metadata via `agent.artifacts.retrieve` when links expire.
-- **Data notice:** Prompts and attached images are sent to fal for generation. Files upload when selected. Only use media you have permission to share. Avoid confidential content. SQLite stores prompts, references and signed links on disk. Protect this folder and backups.
+See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the prepared `Dockerfile`, `/api/health` check, and persistent-disk hosting comparison, and [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) for the 3–5 minute recording plan.
 
 ---
 
 ## Documentation
 
 - [One-page Product Engineering Write-up](docs/PRODUCT_WRITEUP.md)
-- [Implementation Evidence & Verification Matrix](docs/IMPLEMENTATION_EVIDENCE.md)
+- [Implementation Evidence & Acceptance Matrix](docs/IMPLEMENTATION_EVIDENCE.md)
 - [Architecture Decisions & Interview Walkthrough](docs/DECISIONS.md)
+- [Deployment Readiness](docs/DEPLOYMENT.md)
+- [Demo Video Script](docs/DEMO_SCRIPT.md)
+- [Inspiration Asset Provenance](public/inspiration/PROVENANCE.md)
