@@ -1,0 +1,42 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Next.js build output
+.next/
+out/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Local SQLite database & WAL files
+data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# Temporary uploads & logs
+uploads/
+*.log
+npm-debug.log*
+
+# Tests & Playwright artifacts
+coverage/
+test-results/
+playwright-report/
+blob-report/
+
+# OS & editor
+.DS_Store
+*.tsbuildinfo
+next-env.d.ts
+
+# Private working brief and local handoff archives
+/FRAME_Implementation_Brief.md
+/*.bundle

@@ -1,0 +1,126 @@
+@import "tailwindcss";
+
+:root {
+  --bg-workspace: #111210;
+  --bg-sidebar: #171815;
+  --bg-surface: #20211e;
+  --bg-hover: #282a25;
+  --border-subtle: #34362f;
+  --border-strong: #46493f;
+  --text-primary: #f4f2ec;
+  --text-secondary: #b6b8ad;
+  --text-muted: #a2a59a;
+  --accent: #d3f66d;
+  --accent-hover: #dcf985;
+  --accent-fg: #152000;
+  --danger: #ff9393;
+  --danger-bg: rgba(255, 147, 147, 0.1);
+  --warning: #f7c66c;
+  --warning-bg: rgba(247, 198, 108, 0.1);
+  --focus-ring: #d3f66d;
+  color-scheme: dark;
+}
+
+@layer base {
+  html,
+  body {
+    height: 100%;
+    background-color: var(--bg-workspace);
+    color: var(--text-primary);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: hidden;
+  }
+
+  * {
+    border-color: var(--border-subtle);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle custom scrollbars for dark studio surfaces */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2f312b;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #43463e;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .fade-in {
+    animation: frameFadeIn 160ms ease-out;
+  }
+}
+
+@keyframes frameFadeIn {
+  from {
+    opacity: 0.94;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes framePulseDot {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.activity-dot {
+  animation: framePulseDot 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .activity-dot {
+    animation: none;
+    opacity: 1;
+  }
+}
+
+@layer base {
+  button:enabled, summary { cursor: pointer; }
+  article, [role="alert"] { overflow-wrap: anywhere; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@media (max-height: 720px) and (max-width: 639px) {
+  .welcome { padding-block: 8px; }
+  .welcome > div + div { margin-top: 16px; gap: 8px; }
+  .welcome button { padding: 12px; }
+  .welcome button > span + span { display: none; }
+}
