@@ -60,27 +60,20 @@ export function translateProviderError(err: unknown): {
         appError: new AppError({ status: 402, code: "PROVIDER_BILLING", message: "Generation is unavailable. Ask the studio owner to check fal credits and spending limits." }),
       };
     }
-    if (status === 403 && /account is locked/i.test(err.message)) {
+    if (status === 401 || status === 403) {
+      const restricted = /account.{0,25}(locked|restricted|suspended|disabled)/i.test(err.message);
+      const invalid = /invalid (api |access )?key|invalid credentials|expired (api )?key/i.test(err.message);
+      const permission = /permission|insufficient scope|missing scope/i.test(err.message);
+      const [code, message] = restricted
+        ? ["PROVIDER_ACCOUNT_LOCKED", "The fal account is restricted. Ask the studio owner to restore access."]
+        : invalid || status === 401
+          ? ["PROVIDER_INVALID_CREDENTIALS", "fal could not verify the studio key. Ask the owner to check or replace it."]
+          : permission
+            ? ["PROVIDER_PERMISSION_DENIED", "The studio key needs additional permissions. Ask the owner to check Agent access."]
+            : ["PROVIDER_AUTH_ERROR", "fal denied access. Ask the owner to check the account and key permissions."];
       return {
         definitive: true, statusCode: status, providerResponseId: err.responseId,
-        appError: new AppError({
-          status: 503, code: "PROVIDER_ACCOUNT_LOCKED",
-          message: "The studio’s fal account is locked. The owner needs to restore account access before generation can continue.",
-        }),
-      };
-    }
-    if (status === 401 || status === 403) {
-      return {
-        definitive: true,
-        statusCode: status,
-        providerResponseId: err.responseId,
-        appError: new AppError({
-          status: 503,
-          code: "PROVIDER_AUTH_ERROR",
-          message: "The server's fal credentials lack permission for the Agent API.",
-          retryable: false,
-          recoverable: false,
-        }),
+        appError: new AppError({ status: 503, code, message }),
       };
     }
     if (status === 404) {

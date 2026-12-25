@@ -31,7 +31,7 @@ export function PendingInputCard({
     setSelected((prev) => {
       const current = prev[questionId] ?? [];
       if (!allowMultiple) {
-        return { ...prev, [questionId]: current.includes(optionId) ? [] : [optionId] };
+        return { ...prev, [questionId]: [optionId] };
       }
       return {
         ...prev,
@@ -45,9 +45,9 @@ export function PendingInputCard({
   if (hasPendingSubmission && onRecover) {
     return (
       <div className="border-l-2 border-[var(--warning)] bg-[var(--warning-bg)] p-4 sm:p-5">
-        <p className="text-sm font-medium text-[var(--text-primary)]">Answer saved; resume needed</p>
+        <p className="text-sm font-medium text-[var(--text-primary)]">Resume your saved answer</p>
         <p className="mt-1 text-sm leading-relaxed text-[var(--text-secondary)]">
-          Your previous response was saved by the provider, but resuming execution needs a retry. This will not start a new job.
+          Your answer is saved. Resume to continue this request without starting another.
         </p>
         <button
           type="button"
@@ -104,8 +104,12 @@ export function PendingInputCard({
               <p className="text-sm leading-relaxed text-[var(--text-secondary)]">{approval.description}</p>
             )}
             {approval.target && (
-              <p className="font-mono-meta text-xs text-[var(--text-muted)]">Target · {approval.target}</p>
+              <details className="text-xs text-[var(--text-muted)]">
+                <summary>Request details</summary>
+                <code>{approval.target}</code>
+              </details>
             )}
+            <p className="text-xs text-[var(--text-secondary)]">Approval lets this step proceed and may use credits.</p>
             {approval.costNote && (
               <p className="text-xs text-[var(--text-muted)]">{approval.costNote}</p>
             )}
@@ -153,6 +157,7 @@ export function PendingInputCard({
         const a = answers[i]!;
         if (a.selectedOptionIds.length === 0 && !a.freeText) {
           setLocalError("Please choose an option or enter an answer for every question.");
+          e.currentTarget.querySelectorAll("fieldset")[i]?.querySelector("input")?.focus();
           return;
         }
       }
@@ -195,7 +200,7 @@ export function PendingInputCard({
             {pendingInput.questions.map((q) => {
               const current = selected[q.id] ?? [];
               return (
-                <fieldset key={q.id} className="space-y-2">
+                <fieldset key={q.id} className="min-w-0 space-y-2">
                   <legend className="text-sm font-medium text-[var(--text-primary)]">
                     {q.prompt}
                     {q.allowMultiple && (
@@ -207,23 +212,29 @@ export function PendingInputCard({
                       {q.options.map((opt) => {
                         const checked = current.includes(opt.id);
                         return (
-                          <button
+                          <label
                             key={opt.id}
-                            type="button"
-                            disabled={isBusy}
-                            aria-pressed={checked}
-                            onClick={() => toggleOption(q.id, opt.id, q.allowMultiple)}
-                            className={`flex min-h-[44px] flex-col items-start border px-3.5 py-2.5 text-left transition-colors disabled:opacity-50 ${
+                            className={`flex min-h-[44px] cursor-pointer gap-3 items-center border px-3.5 py-2.5 text-left transition-colors disabled:opacity-50 ${
                               checked
-                                ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
+                                ? "border-[var(--accent)] ring-1 ring-inset ring-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
                                 : "border-[var(--border-subtle)] bg-[var(--bg-workspace)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                             }`}
                           >
+                            <input type={q.allowMultiple ? "checkbox" : "radio"} name={q.id}
+                              className="size-5 shrink-0 accent-[var(--accent)]"
+                              disabled={isBusy || (!checked && current.length >= 20)}
+                              checked={checked}
+                              onChange={() => {
+                                if (!q.allowMultiple) setFreeText(prev => ({ ...prev, [q.id]: "" }));
+                                toggleOption(q.id, opt.id, q.allowMultiple);
+                              }} />
+                            <span className="flex flex-col">
                             <span className="text-sm font-medium text-[var(--text-primary)]">{opt.label}</span>
                             {opt.description && (
                               <span className="mt-0.5 text-xs text-[var(--text-muted)]">{opt.description}</span>
                             )}
-                          </button>
+                            </span>
+                          </label>
                         );
                       })}
                     </div>
@@ -231,10 +242,13 @@ export function PendingInputCard({
                   {q.allowFreeText && (
                     <input
                       type="text"
+                      aria-label={q.prompt + " — your answer"}
+                      maxLength={1000}
                       disabled={isBusy}
                       value={freeText[q.id] ?? ""}
                       onChange={(e) => {
                         setLocalError(null);
+                        if (!q.allowMultiple && e.target.value.trim()) setSelected(prev => ({ ...prev, [q.id]: [] }));
                         setFreeText((prev) => ({ ...prev, [q.id]: e.target.value }));
                       }}
                       placeholder={q.options.length > 0 ? "Or add your own direction…" : "Type your answer…"}

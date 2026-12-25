@@ -93,7 +93,7 @@ describe("validation helpers", () => {
 
 describe("presentation helpers", () => {
   it("distinguishes pending submission, interrupted, waiting, and terminal labels", () => {
-    expect(formatStatusLabel("waiting_for_input", "pending_submission")).toBe("Answer saved; resume needed");
+    expect(formatStatusLabel("waiting_for_input", "pending_submission")).toBe("Resume your saved answer");
     expect(formatStatusLabel("in_progress", "interrupted")).toBe("Connection interrupted");
     expect(formatStatusLabel("waiting_for_input", "idle")).toBe("One detail before I continue");
     expect(formatStatusLabel("cancelling", "live")).toBe("Stopping…");

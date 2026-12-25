@@ -24,9 +24,11 @@ export function ActivityIndicator({ response, onStop, onRecover, busyAction = fa
 
   const activeOp = [...response.operations].reverse().find((op) => op.status === "running" || op.status === "queued");
   const isInterrupted = response.observationState === "interrupted" && active;
-  const label = isInterrupted
+  const label = response.hasPendingSubmission ? "Paused after your answer"
+    : response.status === "waiting_for_input" && !isInterrupted ? "Waiting for you"
+    : isInterrupted
     ? "Connection interrupted. Your generation may still be running."
-    : activeOp?.label && response.status === "in_progress"
+    : activeOp?.label && !/[_/]/.test(activeOp.label) && response.status === "in_progress"
       ? activeOp.label
       : formatStatusLabel(response.status, response.observationState);
 
@@ -51,14 +53,14 @@ export function ActivityIndicator({ response, onStop, onRecover, busyAction = fa
                   : "bg-[var(--text-muted)]"
           }`}
         />
-        <span className="truncate text-sm font-medium text-[var(--text-primary)]">{label}</span>
+        <span className="text-sm font-medium text-[var(--text-primary)]">{label}</span>
         {elapsed && active && (
-          <span className="font-mono-meta shrink-0 text-xs text-[var(--text-muted)]">{elapsed}</span>
+          <span aria-live="off" className="font-mono-meta shrink-0 text-xs text-[var(--text-muted)]">{elapsed}</span>
         )}
       </div>
 
       <div className="flex shrink-0 items-center gap-2">
-        {(isInterrupted || response.canRecover) && (
+        {(isInterrupted || response.canRecover) && (!response.hasPendingSubmission || !response.pendingInputs.length) && (
           <button
             type="button"
             disabled={busyAction}
@@ -66,10 +68,10 @@ export function ActivityIndicator({ response, onStop, onRecover, busyAction = fa
             className="inline-flex min-h-[38px] items-center gap-1.5 border border-[var(--text-primary)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50"
           >
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            {response.providerResponseId ? "Reconnect" : "Recover"}
+            {response.hasPendingSubmission ? "Resume with saved answer" : response.providerResponseId ? "Reconnect" : "Recover"}
           </button>
         )}
-        {response.canCancel && (
+        {response.canCancel && response.status !== "cancelling" && (
           <button
             type="button"
             disabled={busyAction}

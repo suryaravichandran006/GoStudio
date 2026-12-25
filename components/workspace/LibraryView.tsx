@@ -19,12 +19,13 @@ export function LibraryView({
   onOpenConversation,
   onBackToStudio,
 }: LibraryViewProps) {
+  const [failed, setFailed] = React.useState<string[]>([]);
   return (
     <section aria-label="Creative library" className="mx-auto w-full max-w-[1040px] py-8 sm:py-12">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border-subtle)] pb-6">
         <div>
           <p className="font-mono-meta text-[11px] uppercase tracking-[0.12em] text-[var(--text-muted)]">
-            Session contact sheet
+            Contact sheet
           </p>
           <h2 className="font-display mt-2 text-3xl leading-tight text-[var(--text-primary)] sm:text-4xl">
             Generated works
@@ -36,12 +37,13 @@ export function LibraryView({
       </div>
 
       {loading ? (
-        <p className="py-16 text-sm text-[var(--text-muted)]">Loading session library…</p>
+        <p role="status" className="py-16 text-sm text-[var(--text-muted)]">Loading your library…</p>
       ) : artifacts.length === 0 ? (
-        <div className="mt-10 border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-16 text-center">
-          <p className="font-display text-2xl text-[var(--text-primary)]">No generated works yet</p>
+        <div className="mt-10  px-6 py-16 text-center">
+          <ImageIcon aria-hidden="true" strokeWidth={1.25} className="mx-auto mb-4 size-9 text-[var(--accent)]" />
+          <p className="font-display text-3xl text-[var(--text-primary)]">No generated works yet</p>
           <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-[var(--text-secondary)]">
-            Images and videos you create in this session will automatically appear here for quick inspection and reopening. Example inspiration imagery is never placed in your library.
+            Your images and videos appear here automatically. Open a work to see it in detail or revisit its conversation.
           </p>
           <button
             type="button"
@@ -52,7 +54,7 @@ export function LibraryView({
           </button>
         </div>
       ) : (
-        <div className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-8 grid items-start grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {artifacts.map((art, index) => (
             <figure
               key={art.localId}
@@ -60,30 +62,32 @@ export function LibraryView({
             >
               <button
                 type="button"
-                onClick={() => onOpenArtifact(art)}
-                className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden bg-[var(--bg-media-mat)]"
+                onClick={() => art.primaryFile && !failed.includes(art.localId) ? onOpenArtifact(art) : onOpenConversation(art.conversationId)}
+                className="relative flex w-full min-h-36 items-center justify-center overflow-hidden bg-[var(--bg-workspace)] hover:bg-[var(--bg-subtle)]"
                 aria-label={`Inspect ${art.title || art.conversationTitle}`}
               >
-                {art.primaryFile?.url ? (
+                {art.primaryFile?.url && !failed.includes(art.localId) ? (
                   art.kind === "video" ? (
                     <video
                       src={art.primaryFile.url}
+                      onError={() => setFailed(prev => [...prev, art.localId])}
                       preload="metadata"
                       muted
                       playsInline
-                      className="h-full w-full object-contain"
+                      className="max-h-[48dvh] w-auto object-contain"
                     />
                   ) : (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
                       src={art.primaryFile.url}
+                      onError={() => setFailed(prev => [...prev, art.localId])}
                       alt={art.title || art.promptHint || "Generated media"}
                       loading="lazy"
-                      className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-[1.02]"
+                      className="max-h-[48dvh] w-auto object-contain"
                     />
                   )
                 ) : (
-                  <span className="text-xs text-[#bdb7ac]">Preview unavailable</span>
+                  <span className="text-xs text-[var(--text-secondary)]">Preview unavailable · Open conversation</span>
                 )}
               </button>
               <figcaption className="flex items-start justify-between gap-2 border-t border-[var(--border-subtle)] p-3.5">

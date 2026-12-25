@@ -4,39 +4,27 @@
 **Environment:** macOS, Node.js `v24.18.0`, npm `11.16.0`, Next.js `15.5.31`, `@fal-ai/client@1.11.0-alpha.4`  
 **API spend:** **$0.00** (read-only Agent check returned **HTTP 403 — Account restricted/locked**)
 
-## Verification Categories (Strictly Separated)
-- **Automated unit & integration tests:** real SQLite (`node:sqlite`) + isolated `FalAgentAdapter` test double (no live calls).
-- **Browser verification:** real Chromium desktop (`1440×900`) and mobile (`390×844`) running against `next start` (`E2E_PRODUCTION=1`).
-- **Fixture-based UI state previews:** clearly labeled `docs/screenshots/qa/*.png` generated via Playwright route interception for visual QA only — **never** claimed as real fal outputs.
-- **Real SDK verification:** `@fal-ai/client@1.11.0-alpha.4` package exports/types verified in `node_modules` and `tests/integration/sdk.test.ts`; live `check:agent` blocked by HTTP 403.
+## Phase IV verification
 
-## Quality Gate Results
+Baseline `cc4a9eb`. The commands below target the Phase IV revision containing this document. Review the [screenshot index](screenshots/README.md) for the originals and the separate test previews.
 
-| Check | Command | Status | Result |
-|---|---|---|---|
-| Clean dependency audit | `npm audit` | PASS | 0 vulnerabilities after installing `@fontsource/*` |
-| TypeScript strict | `npm run typecheck` | PASS | 0 errors |
-| ESLint | `npm run lint` | PASS | 0 warnings, 0 errors |
-| Unit + SQLite integration | `npm run test` | PASS | **6 files, 30/30 passed** |
-| Production build | `npm run build` | PASS | Next.js 15.5.31 compiled cleanly (18 routes + `/icon.svg`) |
-| Playwright E2E + axe WCAG | `E2E_PRODUCTION=1 npm run test:e2e` | PASS | **17 passed, 1 mobile-only skip** on desktop (`next start`, 14.0s) |
-| Read-only fal SDK check | `npm run check:agent` | BLOCKED | HTTP 403 — fal account restricted/locked |
-| Paid live smoke (`R1–R8`) | `RUN_LIVE_SMOKE=1 npm run smoke:agent` | NOT RUN | $0 budget & HTTP 403 blocker |
+| Check | Evidence |
+|---|---|
+| Dependency installation and audit | `npm ci`, `npm ls --depth=0`, `npm audit`. No reported npm vulnerabilities |
+| Static checks | `npm run typecheck` and `npm run lint` passed |
+| Vitest | `npm test` passed 36 tests in 7 files, including local SQLite and the installed client with a controlled fetch transport |
+| Production | `npm run build` passed. Playwright starts `next start` on loopback |
+| Browser and axe | `E2E_PRODUCTION=1 CAPTURE_QA=1 npm run test:e2e` passed 32 cases. One desktop skip for the mobile drawer, exercised on phone and tablet |
+| Visual review | 1440×900, 768×1024 and 390×844 CSS pixels in Chromium. Additional overflow checks at 360, 1024 and 1920. Axe WCAG 2 A/AA and 2.1 AA tags on selected states. No physical-device, screen-reader or cross-engine certification |
+| Container | Built locally from the allowlisted context. Two network-isolated containers reported HTTP 200 and database ready. A recipe and its owner session survived replacement using the same Docker volume |
+| Live check | `npm run check:agent` returned HTTP 403, account locked. No paid smoke, uploads to fal, generation, deployment or publication |
+| Scope | Tests exercise ownership, wrong-thread attachments, MIME mismatch, truncated uploads, duplicate submissions, stale snapshots, recovery and access rotation. Automated checks cannot establish live provider behavior |
 
-## Visual QA Screenshots
-- **Real empty states (no key, no fake history):**
-  - [docs/screenshots/desktop.png](screenshots/desktop.png) (1440×900)
-  - [docs/screenshots/mobile.png](screenshots/mobile.png) (390×844)
-- **Test-fixture state previews (visual QA only, NOT live fal outputs):**
-  - `docs/screenshots/qa/03-desktop-active.png`, `04-mobile-active.png`, `07-lightbox.png`, `08-refine-chip.png`, `09-clarification.png`, `10-approval.png`, `11-activity-recovery.png`, `13-error.png`, `15-desktop-library.png`
+## Verification boundaries
 
-## Deliberate Visual Refinement Pass
-After inspecting initial Phase III captures, 5 concrete issues were fixed:
-1. **Above-the-fold desktop composition:** Tightened hero scale (`50px` single-line `Instrument Serif`) and plate aspect (`4/3.6`) so all 4 inspiration plates, captions, and the full composer sit cleanly above the fold at `1440×900`.
-2. **Mobile contact sheet:** Switched mobile empty grid from 1-column to crisp `2×2` so all 4 plates read as a photography contact sheet.
-3. **Eliminated duplicate unavailable notice:** Kept the calm collapsible `Creative engine unavailable` strip and simplified the composer helper line below.
-4. **Lightbox & card framing:** Removed fade-in opacity delay on the lightbox panel and capped inline `ArtifactCard` image height to `420px` so single portrait plates fit with their `PLATE 01 · Refine` bar visible.
-5. **Contrast-safe motion + idempotency fix:** Removed opacity interpolation from `.fade-in` so WCAG contrast stays >= 4.5:1 on frame 0; fixed `pendingCommandIdRef` fingerprinting in `StudioWorkspace.tsx` to use the resolved `targetConversationId` so retrying a failed first submit reuses the exact same `commandId`.
+The application captures use a real local backend without a fal key. QA captures intercept requests, delay responses or use static local images. The product has no fixture mode. No screenshot demonstrates a real generated artifact. The minimum live requirement remains blocked.
+
+After access and spending approval, use a separate review session. Verify a real image and follow-up, same-conversation refinement, upload and URL use, short video playback, reconnect, cancellation if approved, and saved history after restart. Record actual outcomes and provider charges. Do not use QA captures for the demo.
 
 ## Acceptance Matrix
 
@@ -44,14 +32,14 @@ After inspecting initial Phase III captures, 5 concrete issues were fixed:
 |---|---|---|
 | A01 | PASS | Pinned `@fal-ai/client@1.11.0-alpha.4`, verified `src/agent/*` & `sdk.test.ts` |
 | A02 | BLOCKED | Live image generation requires unlocked fal account & approved budget |
-| A03 | PASS locally | Server-only `FAL_KEY`, `.gitignore`, redaction tests, zero secrets in browser bundle |
+| A03 | PASS locally | Server-only `FAL_KEY`, `.gitignore`, redaction tests, secret checks limited to scanned files and history |
 | A04 | PASS locally | Session isolation across conversations, responses, artifacts, **recipes & library** |
 | A05 | PASS locally | Journal-before-create, idempotency replay fix verified by `journey.spec.ts`, SQLite reopen recovery |
 | A06 | PASS locally | Monotonic `sequence_number`, duplicate SSE frame handling, artifact retention |
 | A07 | PASS with fixtures | Honest status labels, elapsed time, no fake percentages/progress |
 | A08 | PASS with fixtures | Clarification & approval cards, validation, same-key recovery |
 | A09 | PASS with fixtures | Explicit `Stop` calls provider cancel; local disconnect never fakes cancel |
-| A10 | PASS with fixtures | Lost ack, stream drop polling fallback, expired media refresh, calm error states |
+| A10 | PASS with fixtures | Lost ack, stream drop polling fallback, interruption and error presentation |
 | A11 | PASS with fixtures | Same-conversation `fal.input_artifact` refinement chip & `Refined` lineage indicator |
 | A12 | NOT RUN | Real video generation & playback (blocked by HTTP 403) |
 | A13 | PASS locally | SQLite WAL persistence across reload & restart |
@@ -62,11 +50,11 @@ After inspecting initial Phase III captures, 5 concrete issues were fixed:
 | A18 | PASS locally | Verified 0 horizontal overflow at **360, 390, 768, 1024, 1440, 1920px** |
 | A19 | PASS locally | Axe WCAG 2 A/AA & 2.1 AA, contrast-safe motion, keyboard focus, reduced motion |
 | A20 | PASS locally | Active locks, daily quotas, request rate limits, access-code rotation |
-| A21 | PASS locally | Typecheck, ESLint, 30 unit/integration tests, production build |
+| A21 | PASS locally | Typecheck, ESLint, 36 unit/integration tests, production build |
 | A22 | PASS | Updated `README.md` with V1, V2, screenshots, setup, SDK rationale |
 | A23 | PASS | Updated `docs/PRODUCT_WRITEUP.md` |
 | A24 | NOT RUN | Repo not pushed/published (per instruction) |
 | A25 | READY | `docs/DEMO_SCRIPT.md` prepared; recording awaits unlocked fal account |
 | A26 | PASS | `docs/DECISIONS.md` updated |
-| A27 | PASS | All 4 inspiration plates & saved recipes draft-only (never auto-spend) |
-| A28 | BLOCKED live | All local controls verified; provider-dependent actions await HTTP 403 resolution |
+| A27 | PASS | All 4 current inspiration plates & saved recipes draft-only (never auto-spend) |
+| A28 | BLOCKED live | Deterministic suite passed; provider-dependent actions await HTTP 403 resolution |

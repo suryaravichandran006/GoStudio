@@ -1,4 +1,6 @@
 import "server-only";
+import sharp from "sharp";
+import { thumbnail } from "@/lib/shared/media";
 import crypto from "node:crypto";
 import type { AgentAnswer, AgentInputContent, AgentRequest } from "@fal-ai/client";
 import type {
@@ -16,7 +18,7 @@ import {
 } from "@/lib/shared/validation";
 import { getDb, runInTransaction } from "./db";
 import { getServerEnv } from "./env";
-import { AppError, sanitizeErrorText } from "./errors";
+import { AppError } from "./errors";
 import { getFalAgentAdapter, translateProviderError } from "./fal/adapter";
 import { normalizeAgentResponse, normalizeArtifact } from "./fal/normalize";
 import { commitStartQuota, releaseStartQuota, reserveStartQuota } from "./quota";
@@ -169,7 +171,7 @@ export async function sendMessageCommand(input: SendMessageCommandInput): Promis
         kind: "artifact",
         name: art.title || (art.kind === "video" ? "Referenced video" : "Referenced image"),
         mimeType: artDto.primaryFile?.mimeType,
-        previewUrl: artDto.primaryFile?.url,
+        previewUrl: thumbnail(artDto.files),
         sourceArtifactId: art.local_id,
       });
     }
@@ -319,7 +321,7 @@ export async function sendMessageCommand(input: SendMessageCommandInput): Promis
     // Uncertain acknowledgement (timeout / 5xx / network drop): DO NOT release quota or invent failure.
     const uncertainErr = {
       code: translated.appError.code,
-      message: "Confirmation is pending. Recover this request using its original submission ID.",
+      message: "Choose Recover to check the original request. Avoid sending a second brief.",
       recoverable: true,
       retryable: false,
     };
@@ -821,6 +823,17 @@ export async function uploadReferenceImageCommand(params: {
     });
   }
 
+  // A signature alone also matches truncated files. Decode before sending bytes to storage.
+  try {
+    const image = sharp(params.bytes, { limitInputPixels: 40_000_000, failOn: "warning" });
+    const metadata = await image.metadata();
+    if ("image/" + metadata.format !== detectedMime || (metadata.pages ?? 1) > 1) throw new Error();
+    await image.stats();
+  } catch {
+    throw new AppError({ status: 415, code: "INVALID_IMAGE",
+      message: "Choose a readable still image up to 40 megapixels." });
+  }
+
   const safeName = sanitizeDisplayFilename(params.originalFilename, "reference.png");
   const arrayBuffer = params.bytes.buffer.slice(
     params.bytes.byteOffset,
@@ -840,11 +853,11 @@ export async function uploadReferenceImageCommand(params: {
       filename: safeName,
       expiresAt,
     });
-  } catch (err) {
+  } catch {
     throw new AppError({
       status: 502,
       code: "UPLOAD_FAILED",
-      message: sanitizeErrorText(err, "Couldn't upload your image. Please try again."),
+      message: "Couldn’t upload your image. Remove it and try again.",
       retryable: true,
     });
   }

@@ -1,10 +1,12 @@
 "use client";
 
+import { Thumbnail } from "@/components/media/Thumbnail";
+
 import React, { useEffect, useRef, useState } from "react";
 import { ArrowUp, BookmarkPlus, CornerDownRight, Link2, Loader2, Paperclip, X } from "lucide-react";
 import type { CreativeIntent } from "@/lib/shared/contracts";
 import { MAX_ATTACHMENTS, MAX_PROMPT_CHARS, validateReferenceUrl } from "@/lib/shared/validation";
-import { formatBytes } from "@/lib/shared/presentation";
+import { formatBytes, formatPromptWithIntent } from "@/lib/shared/presentation";
 
 export interface DraftAttachment {
   clientId: string;
@@ -15,6 +17,7 @@ export interface DraftAttachment {
   artifactId?: string;
   url?: string;
   previewUrl?: string;
+  fallbackUrl?: string;
   sizeBytes?: number;
   error?: string;
   isObjectUrl?: boolean;
@@ -83,6 +86,7 @@ export function Composer({
   const hasUploadError = attachments.some((a) => a.status === "error");
   const hasRefinement = attachments.some((a) => a.kind === "artifact");
   const canAttachMore = !disabled && !submitting && attachments.length < MAX_ATTACHMENTS;
+  const promptLength = Math.max(value.length, formatPromptWithIntent(value, intent).length);
   const canSend =
     !urlOpen &&
     !disabled &&
@@ -90,7 +94,7 @@ export function Composer({
     !hasUploading &&
     !hasUploadError &&
     value.trim().length > 0 &&
-    value.length <= MAX_PROMPT_CHARS;
+    promptLength <= MAX_PROMPT_CHARS;
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (!window.matchMedia("(pointer: coarse)").matches && e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -127,7 +131,7 @@ export function Composer({
 
   return (
     <div
-      className="relative"
+      className="brief-editor relative"
       onDragOver={(e) => {
         e.preventDefault();
         if (canAttachMore) setIsDragging(true);
@@ -192,7 +196,7 @@ export function Composer({
           </div>
           {urlError && <p role="alert" className="text-xs text-[var(--danger)]">{urlError}</p>}
           <p className="text-xs text-[var(--text-muted)]">
-            Direct HTTPS image links only. Web pages cannot be scraped.
+            Paste a direct link to an image.
           </p>
         </form>
       )}
@@ -203,15 +207,15 @@ export function Composer({
           hasRefinement
             ? "border-[var(--accent)]/60"
             : isWaitingForInput
-              ? "border-[var(--border-subtle)] opacity-80"
+              ? "border-[var(--border-subtle)]"
               : "border-[var(--border-strong)] focus-within:border-[var(--text-primary)]"
         }`}
       >
         {/* Contextual refinement banner when an existing plate is attached */}
         {hasRefinement && (
-          <div className="flex items-center gap-2 border-b border-[var(--accent-border)] bg-[var(--accent-soft)] px-3.5 py-1.5 text-xs font-medium text-[var(--accent)]">
+          <div className="flex items-center gap-2 border-b border-[var(--accent-border)] bg-[var(--accent-soft)] px-3.5 py-1.5 text-xs font-medium text-[var(--accent-hover)]">
             <CornerDownRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            Refining selected artifact in this conversation
+            Refining in this conversation
           </div>
         )}
 
@@ -227,12 +231,7 @@ export function Composer({
                 }`}
               >
                 {att.previewUrl && att.status !== "error" ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={att.previewUrl}
-                    alt={att.name}
-                    className="h-8 w-8 shrink-0 bg-[var(--bg-media-mat)] object-cover"
-                  />
+                  <Thumbnail key={att.previewUrl} src={att.previewUrl} fallback={att.fallbackUrl} className="h-12 w-14" />
                 ) : att.kind === "artifact" ? (
                   <CornerDownRight className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
                 ) : att.status === "uploading" ? (
@@ -274,22 +273,22 @@ export function Composer({
           id="frame-composer-input"
           readOnly={submitting}
           aria-describedby="frame-help"
-          rows={2}
+          rows={1}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={handleKeyDown}
           maxLength={MAX_PROMPT_CHARS + 50}
           placeholder={
             isWaitingForInput
-              ? "Answer the question above to continue this task…"
+              ? "Draft a follow-up…"
               : hasRefinement
-                ? "Describe how to shift the light, framing, texture, or motion…"
-                : "Write your creative brief — subject, light, mood, or motion…"
+                ? "What would you change?"
+                : "Describe your idea…"
           }
-          className="block max-h-[168px] w-full resize-none bg-transparent px-4 pb-2 pt-3.5 text-[15px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none sm:text-base"
+          className="block max-h-[168px] w-full resize-none bg-transparent px-4 pb-2 pt-3.5 text-base leading-normal text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none sm:text-base"
         />
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)]/70 px-2.5 py-2">
+        <div className="brief-tools flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)]/70 px-2.5 py-2">
           <div className="flex flex-wrap items-center gap-1">
             <input
               ref={fileInputRef}
@@ -319,6 +318,7 @@ export function Composer({
                 setUrlOpen((open) => !open);
                 setUrlError(null);
               }}
+              aria-expanded={urlOpen}
               aria-label="Attach image reference URL"
               title="Add HTTPS image URL"
               className="inline-flex h-10 w-10 items-center justify-center text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-40"
@@ -368,13 +368,13 @@ export function Composer({
               })}
             </div>
 
-            {value.length > MAX_PROMPT_CHARS * 0.85 && (
+            {promptLength > MAX_PROMPT_CHARS * 0.85 && (
               <span
                 className={`font-mono-meta ml-2 text-xs ${
-                  value.length > MAX_PROMPT_CHARS ? "text-[var(--danger)]" : "text-[var(--text-muted)]"
+                  promptLength > MAX_PROMPT_CHARS ? "text-[var(--danger)]" : "text-[var(--text-muted)]"
                 }`}
               >
-                {value.length}/{MAX_PROMPT_CHARS}
+                {promptLength}/{MAX_PROMPT_CHARS}
               </span>
             )}
           </div>
@@ -401,7 +401,7 @@ export function Composer({
 
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2 px-0.5 text-xs text-[var(--text-muted)]">
         <span id="frame-help">
-          {disabledReason || "Prompts and references are sent to fal. Generation uses credits."}
+          {disabledReason || "Sent to fal · Generation uses credits."}
         </span>
         {!disabledReason && <span className="hidden sm:pointer-fine:inline">Enter to send · Shift+Enter newline</span>}
       </div>

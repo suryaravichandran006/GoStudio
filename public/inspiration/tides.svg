@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="550" viewBox="0 0 640 550">
+<defs>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#111739"/><stop offset=".53" stop-color="#415fa7"/><stop offset="1" stop-color="#f7a394"/></linearGradient>
+<linearGradient id="sea" x2=".2" y2="1"><stop stop-color="#5c91bd"/><stop offset="1" stop-color="#061431"/></linearGradient>
+<radialGradient id="moon" cx=".75" cy=".32" r=".78"><stop stop-color="#fff3d9"/><stop offset=".7" stop-color="#f7b285"/><stop offset="1" stop-color="#ce6477"/></radialGradient>
+<linearGradient id="stone"><stop stop-color="#111431"/><stop offset=".9" stop-color="#403551"/><stop offset="1" stop-color="#e69082"/></linearGradient>
+</defs>
+<path fill="url(#sky)" d="M0 0H640V390H0z"/>
+<circle cx="365" cy="248" r="141" fill="url(#moon)"/>
+<path fill="url(#sea)" d="M0 380H640V550H0z"/>
+<path fill="#edac9b" d="M233 381H488L300 393L458 398L332 403L469 412L270 422L415 430L305 433L403 450L245 432L353 427L221 419L375 412L246 397L333 389Z"/>
+<path fill="url(#stone)" fill-rule="evenodd" d="M130 424V213A157 157 0 0 1 444 213V402H388V213A101 101 0 0 0 186 213V424Z"/>
+<path fill="#101638" d="M130 424L186 424L113 444L180 453L121 461L158 515L98 458L145 453L87 446Z M388 402H444L404 414L435 419L387 423L408 419L368 414Z"/>
+<path stroke="#9cbcdc" stroke-width="2" d="M0 418H125M393 447H545M516 399H640M71 488H265M208 436H317M310 477H359M244 454H291M450 435H490"/>
+<circle fill="#fcf7de" cx="511" cy="111" r="13"/>
+</svg>

@@ -1,56 +1,37 @@
-# Deployment Readiness & Hosting Evaluation
+# Running FRAME
 
-**Current status:** Local-only review configuration prepared. **No hosted service has been created or deployed** (respecting zero unauthorized spend and awaiting fal account unlock).
+**Local review is the verified $0 path.** No public service has been provisioned. Use one Node 24 process with writable persistent storage. SQLite uses WAL, so mount the directory containing the database and its companion files. Multiple replicas on a shared filesystem and ephemeral serverless disks are unsuitable.
 
-## Requirements for FRAME
+## Reproduce the container check
 
-Because FRAME stores session mappings, command journals, idempotency keys, recipes, and daily quota counters in SQLite (`node:sqlite`), any host must provide:
-- Node.js `22.22+` (recommended `24.x`)
-- A **persistent writable volume** mounted at `/data` (`DATABASE_PATH=/data/frame.db`)
-- Long-lived HTTP streaming (SSE responses up to ~240s without aggressive proxy buffering)
-- HTTPS termination & server-side environment variables
-- Single active instance (SQLite should not be shared concurrently across multiple replicas)
+Run from a clean checkout with Docker running. This setup binds to loopback and omits fal credentials.
 
-## Hosting Option Comparison
-
-| Platform | Persistent SQLite | Node 24 | SSE Streaming | Free-Tier Caveat | Verdict |
-|---|---|---|---|---|---|
-| **Local review (`npm start`)** | Yes (local disk) | Yes | Yes | $0, requires reviewer to run locally | **Recommended today** |
-| **Fly.io (1 machine + volume)** | Yes (`1 GB` volume) | Yes (Docker) | Yes | No permanent free allowance for always-on volumes; small paid usage applies | Best low-cost hosted option when authorized |
-| **Railway (1 service + volume)** | Yes | Yes (Docker) | Yes | Trial credit only; ongoing billing after trial | Viable temporary demo host |
-| **Render (Web Service + Disk)** | Yes | Yes (Docker) | Yes | Persistent disks require a paid instance plan | Viable paid option |
-| **Vercel (Serverless)** | **No** | Partial | Timeout-constrained | Ephemeral filesystem loses SQLite state on cold start | **Not compatible without replacing SQLite with managed Postgres** |
-
-## Required Environment Variables
-
-```bash
-FAL_KEY=<restricted_agent_key>
-SESSION_SECRET=<openssl rand -hex 32>
-DEMO_ACCESS_CODE=<openssl rand -hex 24>
-DATABASE_PATH=/data/frame.db
-MAX_ACTIVE_GENERATIONS=2
-SESSION_DAILY_START_LIMIT=5
-GLOBAL_DAILY_START_LIMIT=15
-UPLOAD_MAX_BYTES=10485760
-NEXT_PUBLIC_ENABLE_VIDEO_STARTER=false
+```sh
+docker build -t frame-studio .
+docker volume create frame_data
+docker run -d --name frame-local -p 127.0.0.1:3000:3000 -v frame_data:/data frame-studio
+curl -fsS http://127.0.0.1:3000/api/health
 ```
 
-## Build, Start & Health Check
+After startup, expect HTTP 200 with `status=ok`, `database=ready`, `providerConfigured=false` and the pinned SDK version. A database open or query failure returns 503. Health checks SQLite readability and configuration only. It cannot establish fal account access.
 
-- **Container build:** `docker build -t frame-studio .`
-- **Container run:**
-  ```bash
-  docker run -p 3000:3000 \
-    -v frame_data:/data \
-    -e FAL_KEY="$FAL_KEY" \
-    -e SESSION_SECRET="$SESSION_SECRET" \
-    -e DEMO_ACCESS_CODE="$DEMO_ACCESS_CODE" \
-    frame-studio
-  ```
-- **Health endpoint:** `GET /api/health` — returns `{ status: "ok", database: "ready", providerConfigured: boolean, sdkVersion: "1.11.0-alpha.4" }` with HTTP `200`, or `503` if SQLite cannot be read. Never exposes secrets or account identifiers.
+Visit http://127.0.0.1:3000, draft and save a recipe. Stop and replace only this test container with the same volume.
 
-## Security Checklist Before Public Hosting
-1. Confirm fal account access is restored and configure provider-side spending caps/alerts.
-2. Require `DEMO_ACCESS_CODE` (minimum 16+ random characters) and communicate it privately to evaluators.
-3. Ensure reverse proxy preserves `X-Forwarded-Proto: https` and disables buffering (`X-Accel-Buffering: no`) for `/api/responses/*/stream`.
-4. Test session isolation, SSE reconnect, upload size limits, and quota enforcement against the actual hosted URL in a fresh incognito browser window.
+```sh
+docker stop frame-local
+docker rm frame-local
+docker run -d --name frame-local -p 127.0.0.1:3000:3000 -v frame_data:/data frame-studio
+```
+
+Reopen Recipes in the same browser. The production process runs as UID 1001 with `DATABASE_PATH=/data/frame.db`. For a bind mount, grant that UID write access. Keep the session secret stable across restarts. Back up with a SQLite-aware backup tool and protect the backups as private data.
+
+## Free hosting candidate
+
+[Oracle Cloud Always Free](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) describes eligible home-region compute and persistent boot/block storage. A single eligible Ampere A1 VM with a 50 GB boot volume and local Docker volume could fit within the free allowance. Check tenancy eligibility, capacity, free image, remaining storage, outbound traffic and all network charges before provisioning. Avoid trial-only resources and paid upgrades. Oracle may reclaim idle instances. This is a conditional option with no availability guarantee. No host was tested or booked.
+
+## Before public access
+
+- Get explicit approval. Keep the service private until the account, abuse controls and spend limits have been reviewed. Start counts do not guarantee a dollar ceiling.
+- Supply a restricted Agent-enabled `FAL_KEY`, random `DEMO_ACCESS_CODE` and a separate `SESSION_SECRET` of at least 32 characters at runtime. Generate each secret independently with `openssl rand -hex 32`. Never bake secrets into images. See [configuration](../README.md#configuration).
+- Terminate HTTPS, preserve Host, set trusted forwarding headers and disable proxy buffering. Allow over 240 seconds for SSE and the configured upload size plus multipart overhead. Restrict public ingress to the reverse proxy.
+- Protect session creation and uploads at the edge. Verify isolation, quota enforcement, disconnect recovery and access-code rotation in separate browser profiles. Test backups and storage after host restart. Media URLs may be accessible to anyone holding the link.

@@ -112,10 +112,23 @@
   background: #b5ac98;
 }
 
-/* Subtle paper grain overlay — purely atmospheric, zero interference */
-.studio-grain {
-  background-image: radial-gradient(rgba(22, 21, 19, 0.03) 1px, transparent 0);
-  background-size: 20px 20px;
+button:enabled, summary { cursor: pointer; }
+main, [role="dialog"] { overflow-wrap: anywhere; }
+:focus-visible { scroll-margin-block: 12px; }
+@media (max-width: 639px) {
+  .brief-footer { padding: 6px 12px max(6px, env(safe-area-inset-bottom)); }
+  .brief-footer details { padding: 4px 2px; background: transparent; border: none; margin-bottom: 4px; }
+
+  .brief-editor textarea { padding: 10px 12px 6px; max-height: 17dvh; }
+  .brief-tools { padding: 4px; gap: 2px; flex-wrap: nowrap; }
+  .brief-tools > div { gap: 0; }
+  .brief-tools button { min-width: 36px; width: auto; padding-inline: 6px; }
+  .brief-tools > button { width: 40px; }
+  .brief-tools [aria-pressed] { min-height: 40px; }
+  .brief-editor input { font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0s !important; animation: none !important; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -168,3 +181,4 @@
     opacity: 1;
   }
 }
+.brief-footer:has(details) .brief-editor > :last-child { display: none; }

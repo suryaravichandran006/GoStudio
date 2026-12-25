@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { ArrowUpRight, Pencil, Plus, Trash2, Check, X } from "lucide-react";
+import { ArrowUpRight, Pencil, Bookmark, Plus, Trash2, Check, X } from "lucide-react";
 import type { CreativeIntent, RecipeDTO } from "@/lib/shared/contracts";
 
 interface RecipesViewProps {
@@ -71,7 +71,7 @@ export function RecipesView({
             Creative recipes
           </h2>
           <p className="mt-1.5 text-sm text-[var(--text-secondary)]">
-            Save strong prompts to reuse later. Selecting a recipe drafts it into the composer without starting paid work.
+            Reuse a brief as a draft. You decide when to send it.
           </p>
         </div>
         {!creating && !editingId && (
@@ -113,7 +113,7 @@ export function RecipesView({
                 Name
               </label>
               <input
-                id="recipe-name"
+                id="recipe-name" autoFocus
                 type="text"
                 maxLength={60}
                 value={name}
@@ -173,13 +173,15 @@ export function RecipesView({
         </form>
       )}
 
+      {error && !creating && !editingId && <p role="alert" className="mt-3 text-sm text-[var(--danger)]">{error}</p>}
       {loading ? (
-        <p className="py-12 text-sm text-[var(--text-muted)]">Loading recipes…</p>
+        <p role="status" className="py-12 text-sm text-[var(--text-muted)]">Loading recipes…</p>
       ) : recipes.length === 0 && !creating ? (
-        <div className="mt-8 border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-14 text-center">
-          <p className="font-display text-2xl text-[var(--text-primary)]">No saved recipes yet</p>
+        <div className="mt-8  px-6 py-14 text-center">
+          <Bookmark aria-hidden="true" strokeWidth={1.25} className="mx-auto mb-4 size-9 text-[var(--accent)]" />
+          <p className="font-display text-3xl text-[var(--text-primary)]">No saved recipes yet</p>
           <p className="mx-auto mt-2 max-w-md text-sm text-[var(--text-secondary)]">
-            Save a brief you want to reuse across campaigns using the bookmark icon in the composer or the button above.
+            Choose New recipe or bookmark a draft in the studio. Recipes keep the wording and intent. Add references each time.
           </p>
         </div>
       ) : (
@@ -187,11 +189,11 @@ export function RecipesView({
           {recipes.map((recipe) => (
             <li
               key={recipe.localId}
-              className="flex flex-col gap-3 py-5 sm:flex-row sm:items-start sm:justify-between"
+              className="flex flex-col gap-3 p-4 transition-colors hover:bg-[var(--bg-surface)] sm:flex-row sm:items-start sm:justify-between"
             >
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-base font-medium text-[var(--text-primary)]">{recipe.name}</h3>
+                  <h3 className="font-display text-2xl leading-tight text-[var(--text-primary)]">{recipe.name}</h3>
                   <span className="font-mono-meta text-[10px] uppercase tracking-[0.08em] text-[var(--text-muted)]">
                     {recipe.intent}
                   </span>
@@ -226,7 +228,20 @@ export function RecipesView({
                 </button>
                 <button
                   type="button"
-                  onClick={() => void onDeleteRecipe(recipe.localId)}
+                  disabled={busy}
+                  onClick={async () => {
+                    if (!window.confirm("Delete this recipe? This cannot be undone.")) return;
+                    setBusy(true);
+                    setError(null);
+                    try {
+                      await onDeleteRecipe(recipe.localId);
+                      if (editingId === recipe.localId) resetForm();
+                    } catch {
+                      setError("Couldn’t delete the recipe. Please try again.");
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
                   aria-label={`Delete recipe ${recipe.name}`}
                   className="inline-flex h-[38px] w-[38px] items-center justify-center border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--danger)] hover:text-[var(--danger)]"
                 >

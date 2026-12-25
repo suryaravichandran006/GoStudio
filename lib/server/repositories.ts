@@ -1,4 +1,5 @@
 import "server-only";
+import { pickPrimaryFile, thumbnail } from "@/lib/shared/media";
 import crypto from "node:crypto";
 import type {
   ArtifactDTO,
@@ -106,13 +107,7 @@ function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
 
 export function mapArtifactRow(row: ArtifactRow): ArtifactDTO {
   const files = safeJsonParse<ArtifactFileDTO[]>(row.files_json, []);
-  const primaryFile =
-    files.find((f) => f.role.toLowerCase() === "primary") ??
-    files.find((f) => f.role.toLowerCase() === "output") ??
-    files.find((f) => (row.kind === "video" ? f.mimeType.startsWith("video/") : f.mimeType.startsWith("image/"))) ??
-    files[0] ??
-    null;
-
+  const primaryFile = pickPrimaryFile(files, row.kind);
   return {
     localId: row.local_id,
     localResponseId: row.local_response_id,
@@ -208,7 +203,7 @@ export function listOwnedConversations(ownerSessionId: string, limit = 50): Conv
               (SELECT COUNT(*) FROM artifacts a
                WHERE a.conversation_id = c.local_id) AS artifact_count,
               (SELECT a.files_json FROM artifacts a
-               WHERE a.conversation_id = c.local_id AND a.kind = 'image'
+               WHERE a.conversation_id = c.local_id AND a.kind IN ('image','video') AND EXISTS (SELECT 1 FROM json_each(a.files_json) WHERE json_extract(value, '$.mimeType') LIKE 'image/%')
                ORDER BY a.created_at DESC, a.rowid DESC LIMIT 1) AS latest_image_files
        FROM conversations c
        WHERE c.owner_session_id = ? AND c.archived_at IS NULL
@@ -227,17 +222,12 @@ export function listOwnedConversations(ownerSessionId: string, limit = 50): Conv
 
   return rows.map((r) => {
     const files = safeJsonParse<ArtifactFileDTO[]>(r.latest_image_files, []);
-    const primary =
-      files.find((f) => f.role.toLowerCase() === "thumbnail") ??
-      files.find((f) => f.role.toLowerCase() === "primary") ??
-      files.find((f) => f.mimeType.startsWith("image/")) ??
-      null;
     return {
       localId: r.local_id,
       title: r.title,
       hasActiveResponse: Boolean(r.active_status),
       activeStatus: (r.active_status as ResponseStatus | null) ?? null,
-      thumbnailUrl: primary?.url ?? null,
+      thumbnailUrl: thumbnail(files) ?? null,
       artifactCount: Number(r.artifact_count ?? 0),
       createdAt: r.created_at,
       updatedAt: r.updated_at,

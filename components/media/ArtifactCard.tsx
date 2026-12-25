@@ -26,6 +26,7 @@ export function ArtifactCard({
   onRefresh,
   disableRefine = false,
 }: ArtifactCardProps) {
+  const [ratio, setRatio] = useState<number>();
   const [mediaFailed, setMediaFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const primary = artifact.primaryFile;
@@ -48,9 +49,9 @@ export function ArtifactCard({
   };
 
   return (
-    <figure className="plate-reveal group flex flex-col overflow-hidden border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-[var(--shadow-card)]">
-      {/* Gallery charcoal mat makes generated photos & film frames the hero */}
-      <div className="relative flex min-h-[220px] items-center justify-center bg-[var(--bg-media-mat)]">
+    <figure style={ratio && !mediaFailed ? { width: `min(${58 * ratio}dvh, ${660 * ratio}px)` } : undefined}
+      className="plate-reveal w-fit max-w-full min-w-[min(100%,20rem)] self-start flex flex-col overflow-hidden border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-[var(--shadow-card)]">
+      <div className={`relative flex items-center justify-center ${primary && !mediaFailed && artifact.kind !== "other" ? "bg-[var(--bg-workspace)]" : "bg-[var(--bg-media-mat)]"}`}>
         {!primary || mediaFailed ? (
           <div className="flex flex-col items-center gap-3 px-6 py-12 text-center">
             <AlertCircle className="h-5 w-5 text-[#f0b45a]" aria-hidden="true" />
@@ -59,9 +60,10 @@ export function ArtifactCard({
                 {mediaFailed ? "Preview unavailable" : "File no longer attached"}
               </p>
               <p className="max-w-xs text-xs leading-relaxed text-[#bdb7ac]">
-                {artifact.error || "The media link may have expired. Refresh to check for an updated link."}
+                The media link may have expired. Refresh to check for an updated link.
               </p>
             </div>
+            {artifact.error && <details className="text-xs text-[var(--text-on-dark)]"><summary>File details</summary>{artifact.error}</details>}
             <button
               type="button"
               onClick={handleRefresh}
@@ -84,8 +86,9 @@ export function ArtifactCard({
               src={primary.url}
               alt={altText}
               loading="lazy"
+              onLoad={({currentTarget: img}) => setRatio(img.naturalWidth / img.naturalHeight)}
               onError={() => setMediaFailed(true)}
-              className="mx-auto max-h-[420px] w-full object-contain transition-transform duration-300 group-hover:scale-[1.006]"
+              className="mx-auto max-h-[min(58dvh,660px)] w-full max-w-full object-contain"
             />
           </button>
         ) : artifact.kind === "video" ? (
@@ -95,8 +98,11 @@ export function ArtifactCard({
             controls
             playsInline
             preload="metadata"
+            onLoadedMetadata={({currentTarget: video}) => {
+              if (video.videoHeight) setRatio(video.videoWidth / video.videoHeight);
+            }}
             onError={() => setMediaFailed(true)}
-            className="max-h-[540px] w-full bg-black object-contain"
+            className="max-h-[min(58dvh,660px)] w-auto max-w-full object-contain"
           >
             Your browser cannot play this video inline.
           </video>
@@ -119,7 +125,7 @@ export function ArtifactCard({
 
       {artifact.error && primary && !mediaFailed && (
         <div className="border-t border-[var(--border-subtle)] bg-[var(--warning-bg)] px-3.5 py-2 text-xs text-[var(--warning)]">
-          {artifact.error}
+          <details><summary>Some changes may be missing · Details</summary>{artifact.error}</details>
         </div>
       )}
 
@@ -151,7 +157,7 @@ export function ArtifactCard({
           </span>
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="ml-auto flex items-center gap-1">
           {primary && !mediaFailed && artifact.kind !== "other" && (
             <>
               <button

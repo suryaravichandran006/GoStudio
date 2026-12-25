@@ -402,6 +402,11 @@ describe("FRAME command lifecycle integration", () => {
     await expect(recoverResponseCommand(b.id, created.localResponseId)).rejects.toMatchObject({ status: 404 });
     await expect(refreshArtifactCommand(b.id, artId)).rejects.toMatchObject({ status: 404 });
 
+    const attachments = [{ kind: "artifact" as const, artifactId: artId }];
+    await expect(sendMessageCommand({ ...submission(b.id), attachments })).rejects.toMatchObject({ status: 404 });
+    await expect(sendMessageCommand({ ...submission(a.id), attachments })).rejects.toMatchObject({ code: "ARTIFACT_WRONG_CONVERSATION" });
+    expect(adapterMock.createResponse).toHaveBeenCalledTimes(1);
+
     const redacted = sanitizeErrorText("Failed auth with Key fal_test_canary_secret_value_99999 on https://fal.run/x?token=abc");
     expect(redacted).not.toContain("fal_test_canary_secret_value_99999");
     expect(redacted).not.toContain("token=abc");
@@ -440,7 +445,15 @@ describe("FRAME command lifecycle integration", () => {
         originalFilename: "evil.svg",
       }),
     ).rejects.toMatchObject({ status: 415 });
+    const bytes = await import("node:fs").then(fs => fs.readFileSync("public/inspiration/product-campaign.jpg"));
+    const file = { ownerSessionId: session.id, declaredMime: "image/jpeg", originalFilename: "mug.jpg", bytes };
+    await expect(uploadReferenceImageCommand({ ...file, bytes: bytes.subarray(0, 50) })).rejects.toMatchObject({ code: "INVALID_IMAGE" });
+    await expect(uploadReferenceImageCommand({ ...file, declaredMime: "image/png" })).rejects.toMatchObject({ code: "MIME_MISMATCH" });
     expect(uploadCalls).toBe(0);
+    const upload = await uploadReferenceImageCommand(file);
+    await expect(sendMessageCommand({ ...submission(), attachments: [{kind: "upload", uploadId: upload.localId}] }))
+      .rejects.toMatchObject({ status: 404 });
+    expect(uploadCalls).toBe(1);
   });
 
   function submission(owner = createSessionRecord(true).session.id) {

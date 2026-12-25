@@ -1,5 +1,8 @@
 "use client";
 
+import { thumbnail } from "@/lib/shared/media";
+import { Thumbnail } from "@/components/media/Thumbnail";
+
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -81,6 +84,8 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
   const [threadNotFound, setThreadNotFound] = useState(false);
 
   const [libraryArtifacts, setLibraryArtifacts] = useState<LibraryArtifactDTO[]>([]);
+  const [libraryError, setLibraryError] = useState(false);
+  const [recipesError, setRecipesError] = useState(false);
   const [loadingLibrary, setLoadingLibrary] = useState(false);
   const [recipes, setRecipes] = useState<RecipeDTO[]>([]);
   const [loadingRecipes, setLoadingRecipes] = useState(false);
@@ -95,7 +100,9 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
   const [attachments, setAttachments] = useState<DraftAttachment[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [busyAction, setBusyAction] = useState(false);
+  const [requestDetail, setRequestDetail] = useState<string | null>(null);
   const [bannerError, setBannerError] = useState<string | null>(null);
+  useEffect(() => { if (!bannerError) setRequestDetail(null); }, [bannerError]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [lightboxArtifact, setLightboxArtifact] = useState<ArtifactDTO | null>(null);
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
@@ -151,11 +158,12 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
 
   const refreshRecipesList = useCallback(async () => {
     setLoadingRecipes(true);
+    setRecipesError(false);
     try {
       const list = await listRecipes();
       setRecipes(list);
     } catch {
-      // ignore
+      setRecipesError(true);
     } finally {
       setLoadingRecipes(false);
     }
@@ -163,11 +171,12 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
 
   const refreshLibrary = useCallback(async () => {
     setLoadingLibrary(true);
+    setLibraryError(false);
     try {
       const list = await listLibraryArtifacts();
       setLibraryArtifacts(list);
     } catch {
-      // ignore
+      setLibraryError(true);
     } finally {
       setLoadingLibrary(false);
     }
@@ -244,7 +253,7 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
     setConversations((prev) =>
       prev.map((c) => {
         if (c.localId !== snapshot.conversationId) return c;
-        const firstImage = snapshot.artifacts.find((a) => a.kind === "image" && a.primaryFile?.url)?.primaryFile?.url;
+        const firstImage = snapshot.artifacts.map(a => thumbnail(a.files)).find(Boolean);
         return {
           ...c,
           hasActiveResponse: isActiveStatus(snapshot.status),
@@ -384,7 +393,7 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
   useEffect(() => {
     const el = scrollContainerRef.current;
     if (!el || activeView !== "studio") return;
-    if (isNearBottomRef.current) {
+    if (isNearBottomRef.current && activeConversation?.messages.length) {
       el.scrollTop = el.scrollHeight;
       setShowJumpToLatest(false);
     } else if (activeConversation?.messages.length) {
@@ -400,13 +409,26 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
     activeResponse?.status,
   ]);
 
+  // Follow late image loads and composer resizing only while the reader is at the end.
+  useEffect(() => {
+    const viewport = scrollContainerRef.current;
+    const thread = viewport?.firstElementChild;
+    if (!viewport || !thread || activeView !== "studio" || !activeConversation?.messages.length) return;
+    const observer = new ResizeObserver(() => {
+      if (isNearBottomRef.current) viewport.scrollTop = viewport.scrollHeight;
+    });
+    observer.observe(viewport);
+    observer.observe(thread);
+    return () => observer.disconnect();
+  }, [activeView, activeConversation?.messages.length]);
+
   const handleScroll = () => {
     const el = scrollContainerRef.current;
-    if (!el || activeView !== "studio") return;
+    if (!el || activeView !== "studio" || !activeConversation?.messages.length) return;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     const nearBottom = distanceFromBottom <= 120;
     isNearBottomRef.current = nearBottom;
-    if (nearBottom) setShowJumpToLatest(false);
+    setShowJumpToLatest(!nearBottom);
   };
 
   const scrollToLatest = () => {
@@ -459,6 +481,7 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
 
   const handleSelectView = useCallback(
     (view: WorkspaceView) => {
+      scrollContainerRef.current?.scrollTo(0, 0);
       setActiveView(view);
       setBannerError(null);
       if (view === "library") void refreshLibrary();
@@ -627,6 +650,10 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
   const handleRefine = useCallback((artifact: ArtifactDTO) => {
     setBannerError(null);
     setActiveView("studio");
+    if (attachmentsRef.current.length >= MAX_ATTACHMENTS) {
+      setBannerError("Remove a reference before adding another.");
+      return;
+    }
     setAttachments((prev) => {
       if (prev.some((a) => a.kind === "artifact" && a.artifactId === artifact.localId)) {
         return prev;
@@ -637,9 +664,10 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
         name: artifact.title || (artifact.kind === "video" ? "Generated video" : "Generated image"),
         status: "ready",
         artifactId: artifact.localId,
-        previewUrl: artifact.primaryFile?.url,
+        previewUrl: thumbnail(artifact.files),
+        fallbackUrl: artifact.kind === "image" ? artifact.primaryFile?.url : undefined,
       };
-      return [...prev.slice(0, MAX_ATTACHMENTS - 1), next];
+      return [...prev, next];
     });
     window.setTimeout(() => composerRef.current?.focus(), 40);
   }, []);
@@ -647,6 +675,10 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
   const handleRefreshArtifact = useCallback(async (artifactId: string) => {
     try {
       const updated = await refreshArtifact(artifactId);
+      setAttachments(prev => prev.map(att => att.artifactId === artifactId
+        ? { ...att, previewUrl: thumbnail(updated.files), fallbackUrl: updated.kind === "image" ? updated.primaryFile?.url : undefined }
+        : att));
+      void refreshHistory();
       setActiveConversation((prev) => {
         if (!prev) return prev;
         return {
@@ -661,17 +693,18 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
     } catch (err) {
       setBannerError(err instanceof Error ? err.message : "Could not refresh media link.");
     }
-  }, []);
+  }, [refreshHistory]);
 
   const handleSend = useCallback(async () => {
     const trimmed = formatPromptWithIntent(draft, intent);
     if (!trimmed || submitting) return;
     if (!session?.configured) {
-      setBannerError("The creative engine isn't connected yet. Configure FAL_KEY on the server to generate.");
+      setBannerError("Generation isn’t set up. Open Setup details for help.");
       return;
     }
 
     setBannerError(null);
+    setRequestDetail(null);
     setSubmitting(true);
 
     let targetConversationId = activeIdRef.current ?? activeId;
@@ -717,13 +750,17 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
         attachments: payloadAttachments,
       });
 
+      const detail = await fetchConversation(res.conversationId).catch(() => null);
+      if (!detail) {
+        setBannerError("Your request was received. Reload this conversation to see it before sending anything else.");
+        await refreshHistory();
+        return;
+      }
       pendingCommandIdRef.current = null;
       setDraft("");
       setIntent("auto");
       clearDraftAttachments();
       isNearBottomRef.current = true;
-
-      const detail = await fetchConversation(res.conversationId);
       setActiveConversation(detail);
       await refreshHistory();
       await refreshSession();
@@ -738,6 +775,12 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
       }
     } catch (err) {
       if (err instanceof ClientApiError && err.status >= 400 && err.status < 500 && err.status !== 408) {
+        pendingCommandIdRef.current = null;
+      }
+      if (err instanceof ClientApiError && err.correlationId) {
+        setRequestDetail([err.code, "HTTP " + err.status, err.correlationId].join(" · "));
+      }
+      if (err instanceof ClientApiError && err.code.startsWith("PROVIDER_") && !err.recoverable) {
         pendingCommandIdRef.current = null;
       }
       setBannerError(err instanceof Error ? err.message : "Could not send your brief.");
@@ -878,9 +921,11 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
   if (!session) {
     composerDisabledReason = "Connecting to studio session…";
   } else if (!session.configured) {
-    composerDisabledReason = "Drafting and saving recipes remain available while the engine is offline.";
+    composerDisabledReason = "Drafts and recipes are still available.";
   } else if (session.requiresAccessCode && !session.accessGranted) {
     composerDisabledReason = "Enter the studio access code to generate.";
+  } else if (activeResponse?.hasPendingSubmission) {
+    composerDisabledReason = "Resume the saved answer above to continue.";
   } else if (isWaitingForInput) {
     composerDisabledReason = "Answer the pending request above to continue.";
   } else if (activeInThread) {
@@ -950,6 +995,13 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
     return map;
   }, [timeline]);
 
+  const closeLightbox = useCallback(() => setLightboxArtifact(null), []);
+  useEffect(() => {
+    if (!saveRecipeOpen) return;
+    const input = composerRef.current;
+    return () => { requestAnimationFrame(() => input?.focus()); };
+  }, [saveRecipeOpen]);
+
   const showAccessGate = Boolean(session?.requiresAccessCode && !session?.accessGranted);
   const headerTitle =
     activeView === "library"
@@ -962,6 +1014,7 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
 
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-[var(--bg-workspace)] text-[var(--text-primary)]">
+      <div className="contents" inert={Boolean(lightboxArtifact || showAccessGate || saveRecipeOpen)}>
       <HistorySidebar
         conversations={conversations}
         activeId={activeId}
@@ -977,9 +1030,9 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
         onArchiveConversation={handleArchiveConversation}
       />
 
-      <main className="studio-grain flex min-w-0 flex-1 flex-col">
+      <main inert={mobileMenuOpen} className="flex min-w-0 flex-1 flex-col">
         {/* Crisp single-row studio header */}
-        <header className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-workspace)]/90 px-4 sm:px-6">
+        <header className="flex h-14 sm:h-16 shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-workspace)]/90 px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
@@ -1017,13 +1070,37 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
             </button>
           </div>
         </header>
+        {bannerError && (
+          <div
+            role="alert"
+            className="fade-in max-h-[18dvh] overflow-y-auto flex items-start gap-2.5 border border-[var(--danger)]/35 bg-[var(--danger-bg)] px-4 py-3 text-sm text-[var(--danger)]"
+          >
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <div className="flex-1">{bannerError}
+              {requestDetail && <details className="mt-1 text-xs"><summary>Request details</summary>{requestDetail}</details>}
+            </div>
+            <button
+              type="button"
+              onClick={() => setBannerError(null)}
+              className="text-xs font-medium underline underline-offset-2 hover:text-[var(--text-primary)]"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
 
         <div
           ref={scrollContainerRef}
           onScroll={handleScroll}
-          className="relative flex-1 overflow-y-auto px-4 sm:px-8"
+          className="relative min-h-0 flex-1 overflow-y-auto scroll-py-4 px-4 sm:px-8"
         >
-          {activeView === "library" ? (
+          {((activeView === "library" && libraryError) || (activeView === "recipes" && recipesError)) ? (
+            <div role="alert" className="mx-auto max-w-xl py-16 text-center">
+              <p className="font-display text-3xl">Couldn’t load your {activeView}.</p>
+              <button className="mt-4 min-h-11 border px-5 hover:bg-[var(--bg-subtle)]"
+                onClick={() => handleSelectView(activeView)}>Try again</button>
+            </div>
+          ) : activeView === "library" ? (
             <LibraryView
               artifacts={libraryArtifacts}
               loading={loadingLibrary}
@@ -1070,23 +1147,6 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
                 </div>
               )}
 
-              {bannerError && (
-                <div
-                  role="alert"
-                  className="fade-in mb-5 flex items-start gap-2.5 border border-[var(--danger)]/35 bg-[var(--danger-bg)] px-4 py-3 text-sm text-[var(--danger)]"
-                >
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span className="flex-1">{bannerError}</span>
-                  <button
-                    type="button"
-                    onClick={() => setBannerError(null)}
-                    className="text-xs font-medium underline underline-offset-2 hover:text-[var(--text-primary)]"
-                  >
-                    Dismiss
-                  </button>
-                </div>
-              )}
-
               {loadingThread ? (
                 <div className="flex flex-1 items-center justify-center py-20 text-sm text-[var(--text-muted)]">
                   Loading conversation…
@@ -1121,22 +1181,22 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
                       Make something worth a <em className="italic">second look.</em>
                     </h2>
                     <p className="mt-2.5 max-w-xl text-[14px] leading-relaxed text-[var(--text-secondary)] sm:text-[15px]">
-                      Create images, direct motion, bring reference photographs, and refine every frame in one continuous conversation.
+                      Create images and video, add references, and refine each frame in conversation.
                     </p>
                   </section>
 
                   {/* Curated 4-Plate Contact Sheet of Inspiration Starters */}
-                  <section aria-label="Example inspiration prompts" className="mt-5 sm:mt-6">
-                    <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
+                  <section aria-label="Example inspiration prompts" className="mt-4 sm:mt-6">
+                    <div className="mb-3 flex flex-wrap items-baseline justify-between gap-1 border-b border-[var(--border-subtle)] pb-2">
                       <span className="font-mono-meta text-[10px] uppercase tracking-[0.12em] text-[var(--text-muted)]">
-                        Contact sheet · Select a brief to draft
+                        Select a brief to draft
                       </span>
                       <span className="text-[11px] text-[var(--text-muted)]">
                         Example inspiration · not generated by FRAME
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+                    <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:gap-4">
                       {STARTER_PROMPTS.map((starter) => (
                         <button
                           key={starter.id}
@@ -1148,7 +1208,7 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
                           }}
                           className="group flex flex-col overflow-hidden border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-left shadow-[var(--shadow-card)] transition-colors hover:border-[var(--text-primary)]"
                         >
-                          <div className="relative aspect-[4/3] w-full overflow-hidden bg-[var(--bg-media-mat)] lg:aspect-[4/3.6]">
+                          <div className="relative aspect-[1.65] sm:aspect-[4/3] w-full overflow-hidden bg-[var(--bg-media-mat)] lg:aspect-[4/3.6]">
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img
                               src={starter.imageUrl}
@@ -1202,12 +1262,7 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
                                   className="flex items-center gap-2 border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-1.5 text-xs text-[var(--text-secondary)]"
                                 >
                                   {att.previewUrl ? (
-                                    // eslint-disable-next-line @next/next/no-img-element
-                                    <img
-                                      src={att.previewUrl}
-                                      alt={att.name}
-                                      className="h-7 w-7 bg-[var(--bg-media-mat)] object-cover"
-                                    />
+                                    <Thumbnail key={att.previewUrl} src={att.previewUrl} className="size-10" />
                                   ) : att.kind === "artifact" ? (
                                     <CornerDownRight className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
                                   ) : att.kind === "url" ? (
@@ -1270,7 +1325,7 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
 
                         {r.artifacts.length > 0 && (
                           <div
-                            className={`grid gap-4 ${
+                            className={`grid justify-items-start gap-4 ${
                               r.artifacts.length === 1 ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2"
                             }`}
                           >
@@ -1292,18 +1347,24 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
 
                         {r.partialErrors.length > 0 && (
                           <div className="border-l-2 border-[var(--warning)] bg-[var(--warning-bg)] px-4 py-3 text-xs text-[var(--warning)]">
-                            <p className="font-medium">Some steps could not complete</p>
+                            <details><summary className="font-medium">Some steps could not complete · Details</summary>
                             <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[var(--text-secondary)]">
                               {r.partialErrors.map((msg, idx) => (
                                 <li key={idx}>{msg}</li>
                               ))}
-                            </ul>
+                            </ul></details>
                           </div>
                         )}
 
                         {r.error && !r.hasPendingSubmission && (
                           <div className="border-l-2 border-[var(--danger)] bg-[var(--danger-bg)] px-4 py-3 text-sm text-[var(--danger)]">
-                            <p>{r.error.message}</p>
+                            <p>{r.error.code.startsWith("PROVIDER_") && r.error.code !== "PROVIDER_REJECTED"
+                              ? r.error.message
+                              : r.error.recoverable ? "Reconnect to check this request." : "This request couldn’t finish. Review the details before trying again."}</p>
+                            <details className="mt-2 text-xs text-[var(--text-secondary)]">
+                              <summary>Request details</summary>
+                              <p className="mt-1">{r.error.code} · {r.error.message}</p>
+                            </details>
                             {r.status === "failed" && item.promptHint && (
                               <button
                                 type="button"
@@ -1320,7 +1381,7 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
                         )}
 
                         {isTerminalStatus(r.status) && !r.error && r.status === "cancelled" && (
-                          <p className="font-mono-meta text-xs text-[var(--text-muted)]">Stopped before completion.</p>
+                          <p className="font-mono-meta text-xs text-[var(--text-muted)]">Stopped. Edit your brief below to start again.</p>
                         )}
                       </article>
                     );
@@ -1331,7 +1392,7 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
           )}
 
           {showJumpToLatest && activeView === "studio" && (
-            <div className="sticky bottom-4 flex justify-center">
+            <div className="pointer-events-none sticky bottom-1 flex h-0 -translate-y-10 justify-center [&_button]:pointer-events-auto">
               <button
                 type="button"
                 onClick={scrollToLatest}
@@ -1346,7 +1407,7 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
 
         {/* Sticky creative brief composer footer (Studio view) */}
         {activeView === "studio" && (
-          <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-workspace)]/95 px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-3 sm:px-8">
+          <div className="brief-footer max-h-[48dvh] shrink-0 overflow-y-auto border-t border-[var(--border-subtle)] bg-[var(--bg-workspace)]/95 px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-3 sm:px-8">
             <div className="mx-auto w-full max-w-[960px] space-y-2.5">
               {/* Calm, honest service availability strip instead of intrusive dev alert */}
               {session && !session.configured && (
@@ -1358,7 +1419,7 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
                         className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--warning)]"
                       />
                       <span className="font-medium text-[var(--text-primary)]">
-                        Creative engine unavailable
+                        Generation isn’t set up
                       </span>
                       <span className="hidden text-[var(--text-muted)] sm:inline">
                         — You can still explore starters, draft briefs, and save recipes.
@@ -1373,7 +1434,7 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
                     </span>
                   </summary>
                   <p className="mt-2 border-t border-[var(--border-subtle)] pt-2 leading-relaxed text-[var(--text-secondary)]">
-                    Live generation requires a restricted{" "}
+                    The studio owner needs an active fal account and a restricted{" "}
                     <code className="font-mono-meta bg-[var(--bg-subtle)] px-1 py-0.5 text-[var(--text-primary)]">
                       FAL_KEY
                     </code>{" "}
@@ -1381,7 +1442,7 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
                     <code className="font-mono-meta bg-[var(--bg-subtle)] px-1 py-0.5 text-[var(--text-primary)]">
                       .env.local
                     </code>{" "}
-                    (and active fal account access). Restart the server after updating configuration.
+                    and, in production, DEMO_ACCESS_CODE and a SESSION_SECRET of at least 32 characters. Restart after setup.
                   </p>
                 </details>
               )}
@@ -1412,11 +1473,15 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
           </div>
         )}
       </main>
+      </div>
 
       <ArtifactModal
         artifact={lightboxArtifact}
-        onClose={() => setLightboxArtifact(null)}
+        onClose={closeLightbox}
         onRefine={handleRefine}
+        openSource={activeView === "library" && lightboxArtifact && "conversationId" in lightboxArtifact &&
+          lightboxArtifact.conversationId !== activeId
+          ? () => void handleSelectConversation(String(lightboxArtifact.conversationId)) : undefined}
         disableRefine={activeInThread}
       />
 
@@ -1427,6 +1492,9 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
           role="dialog"
           aria-modal="true"
           aria-label="Save recipe"
+          onKeyDown={e => {
+            if (e.key === "Escape" && !savingRecipe) setSaveRecipeOpen(false);
+          }}
           className="fixed inset-0 z-50 flex items-center justify-center bg-[#161513]/65 p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget) setSaveRecipeOpen(false);

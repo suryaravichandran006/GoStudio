@@ -1,4 +1,5 @@
 import "server-only";
+import { pickPrimaryFile } from "@/lib/shared/media";
 import type {
   AgentArtifact,
   AgentInputRequest,
@@ -43,24 +44,6 @@ function mapPhase(raw: string, status: ResponseStatus): ResponsePhase {
     return "terminal";
   }
   return "unknown";
-}
-
-function pickPrimaryFile(files: ArtifactFileDTO[], kind: "image" | "video" | "other"): ArtifactFileDTO | null {
-  if (files.length === 0) return null;
-  const preferredRoles = ["primary", "output", "original", "video", "image", "preview"];
-  for (const role of preferredRoles) {
-    const match = files.find((f) => f.role.toLowerCase() === role);
-    if (match) return match;
-  }
-  if (kind === "video") {
-    const vid = files.find((f) => f.mimeType.startsWith("video/"));
-    if (vid) return vid;
-  }
-  if (kind === "image") {
-    const img = files.find((f) => f.mimeType.startsWith("image/") && !f.role.toLowerCase().includes("thumb"));
-    if (img) return img;
-  }
-  return files[0] ?? null;
 }
 
 export function normalizeArtifactFiles(rawFiles: AgentArtifact["files"]): ArtifactFileDTO[] {

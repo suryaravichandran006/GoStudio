@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { updateRecipeSchema, uuidSchema } from "@/lib/shared/validation";
 import { AppError, toApiErrorResponse } from "@/lib/server/errors";
 import { deleteOwnedRecipe, updateOwnedRecipe } from "@/lib/server/repositories";
-import { limitRequests, readJson } from "@/lib/server/request";
+import { readJson } from "@/lib/server/request";
 import { assertSameOrigin, requireSession } from "@/lib/server/session";
 
 export const runtime = "nodejs";
@@ -12,7 +12,6 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
   try {
     assertSameOrigin(req);
     const session = requireSession(req);
-    limitRequests(`api:${session.id}`, 120);
     const { id } = await context.params;
     if (!uuidSchema.safeParse(id).success) {
       throw new AppError({ status: 404, code: "RECIPE_NOT_FOUND", message: "Saved recipe not found." });
@@ -37,7 +36,6 @@ export async function DELETE(req: NextRequest, context: { params: Promise<{ id: 
   try {
     assertSameOrigin(req);
     const session = requireSession(req);
-    limitRequests(`api:${session.id}`, 120);
     const { id } = await context.params;
     if (!uuidSchema.safeParse(id).success) {
       throw new AppError({ status: 404, code: "RECIPE_NOT_FOUND", message: "Saved recipe not found." });

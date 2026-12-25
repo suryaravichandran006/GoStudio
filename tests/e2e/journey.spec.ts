@@ -3,6 +3,12 @@ import AxeBuilder from "@axe-core/playwright";
 import type { ResponseSnapshotDTO } from "../../lib/shared/contracts";
 import { encodeSseEvent } from "../../lib/shared/sse";
 
+async function capture(page: Page, state: string, category = "qa") {
+  if (process.env.CAPTURE_QA !== "1") return;
+  await page.evaluate(() => document.fonts.ready);
+  await page.screenshot({path: `docs/screenshots/${category}/${test.info().project.name}/${state}.png`});
+}
+
 async function checkLayout(page: Page) {
   const violations = (await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations;
   expect(violations.map(v => [v.id, v.nodes.map(n => [n.target, n.failureSummary])])).toEqual([]);
@@ -34,12 +40,14 @@ test("loading, empty and missing conversation states", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByText("Loading conversation…")).toBeVisible();
   await expect(page.getByRole("button", { name: "Send prompt" })).toBeDisabled();
+  await capture(page, "loading");
   release();
-  await expect(page.getByText("Creative engine unavailable")).toBeVisible();
+  await expect(page.getByText("Generation isn’t set up")).toBeVisible();
   await checkLayout(page);
   await page.goto("/chat/00000000-0000-4000-8000-000000000000");
   await expect(page.getByRole("heading", { name: "Conversation not found" })).toBeVisible();
   await checkLayout(page);
+  await capture(page, "missing", "application");
   await page.getByRole("button", { name: "Start a new conversation" }).click();
   await expect(page.getByRole("heading", { name: /Make something worth a second look/i })).toBeVisible();
 });
@@ -104,6 +112,7 @@ test("test-only network fixtures exercise retry, disconnect, clarification, prev
   await page.getByLabel("Add an HTTPS image reference URL").fill("http://localhost/a");
   await page.getByRole("button", { name: "Attach URL" }).click();
   await expect(page.getByRole("main").getByRole("alert")).toContainText("HTTPS");
+  await capture(page, "link-validation");
   await page.keyboard.press("Escape");
   await composer.fill("Mug");
   if (isMobile) {
@@ -112,6 +121,7 @@ test("test-only network fixtures exercise retry, disconnect, clarification, prev
   }
   await send.click();
   await expect(page.getByRole("main").getByRole("alert")).toContainText("reach the server");
+  await capture(page, "network-error");
   await expect(composer).toHaveValue(/Mug/);
   await send.click();
   await expect(page.getByRole("button", { name: "Reconnect" })).toBeVisible();
@@ -120,7 +130,13 @@ test("test-only network fixtures exercise retry, disconnect, clarification, prev
   await page.reload();
   await expect(page.getByText("Pick a color")).toHaveCount(1);
   await checkLayout(page);
-  await page.getByRole("button", { name: "Blue" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("choose");
+  await capture(page, "required");
+  const blue = page.getByRole("radio", { name: "Blue" });
+  await expect(blue).toBeFocused();
+  await blue.press("Space");
+  await expect(blue).toBeChecked();
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByText("Fixture result")).toHaveCount(1);
   await checkLayout(page);
@@ -150,12 +166,15 @@ test("access code errors, keyboard focus and exhausted quota", async ({ page }) 
   await page.goto("/");
   const code = page.getByLabel("Demo access code", { exact: true });
   await expect(code).toBeFocused();
+  await capture(page, "access");
   await code.fill("wrong");
   await code.press("Enter");
   await expect(page.getByText("Incorrect access code")).toBeVisible();
+  await capture(page, "access-error");
   await code.fill("valid");
   await code.press("Enter");
   await expect(page.getByText(/Daily generation limit reached/)).toBeVisible();
+  await capture(page, "quota");
   await page.getByLabel("Describe what you want to create").fill("Keep this draft");
   await expect(page.getByRole("button", { name: "Send prompt" })).toBeDisabled();
   await checkLayout(page);

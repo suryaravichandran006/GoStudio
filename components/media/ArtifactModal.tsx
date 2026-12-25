@@ -10,9 +10,10 @@ interface ArtifactModalProps {
   onClose: () => void;
   onRefine: (artifact: ArtifactDTO) => void;
   disableRefine?: boolean;
+  openSource?: () => void;
 }
 
-export function ArtifactModal({ artifact, onClose, onRefine, disableRefine = false }: ArtifactModalProps) {
+export function ArtifactModal({ artifact, onClose, onRefine, openSource, disableRefine = false }: ArtifactModalProps) {
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
@@ -63,14 +64,14 @@ export function ArtifactModal({ artifact, onClose, onRefine, disableRefine = fal
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex max-h-[94dvh] w-full max-w-5xl flex-col overflow-hidden border border-[#3a3630] bg-[#161513] text-[var(--text-on-dark)]">
+      <div className="flex max-h-[94dvh] w-fit min-w-[min(100%,20rem)] max-w-full flex-col overflow-auto border border-[#3a3630] bg-[#161513] text-[var(--text-on-dark)]">
         <div className="flex items-center justify-between gap-3 border-b border-[#2c2924] px-4 py-3 sm:px-5">
           <div className="min-w-0">
             <p className="font-display truncate text-xl leading-tight">
               {artifact.title || (artifact.kind === "video" ? "Generated video" : "Generated image")}
             </p>
             <p className="font-mono-meta text-[11px] uppercase tracking-[0.06em] text-[#a9a296]">
-              {primary.mimeType}
+              {primary.mimeType.split("/").pop()}
             </p>
           </div>
           <button
@@ -84,13 +85,13 @@ export function ArtifactModal({ artifact, onClose, onRefine, disableRefine = fal
           </button>
         </div>
 
-        <div className="flex min-h-[240px] flex-1 items-center justify-center overflow-auto bg-[#0c0b0a] p-4 sm:p-8">
+        <div className="flex shrink-0 items-center justify-center">
           {artifact.kind === "image" ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={primary.url}
               alt={artifact.title || "Generated image preview"}
-              className="max-h-[70dvh] max-w-full object-contain"
+              className="max-h-[min(72dvh,calc(94dvh-12rem))] max-w-full object-contain"
             />
           ) : artifact.kind === "video" ? (
             <video
@@ -98,7 +99,7 @@ export function ArtifactModal({ artifact, onClose, onRefine, disableRefine = fal
               src={primary.url}
               controls
               playsInline
-              className="max-h-[70dvh] max-w-full bg-black object-contain"
+              className="max-h-[min(72dvh,calc(94dvh-12rem))] max-w-full bg-black object-contain"
             />
           ) : (
             <a
@@ -135,15 +136,16 @@ export function ArtifactModal({ artifact, onClose, onRefine, disableRefine = fal
           </a>
           <button
             type="button"
-            disabled={disableRefine}
+            disabled={!openSource && disableRefine}
             onClick={() => {
-              onRefine(artifact);
+              if (openSource) openSource();
+              else onRefine(artifact);
               onClose();
             }}
             className="inline-flex min-h-[42px] items-center gap-1.5 bg-[var(--accent)] px-4 text-sm font-medium text-[var(--accent-fg)] transition-colors hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <CornerDownRight className="h-4 w-4" aria-hidden="true" />
-            Refine in studio
+            {openSource ? "Open conversation" : "Refine in studio"}
           </button>
         </div>
       </div>

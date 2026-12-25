@@ -1,4 +1,4 @@
-import fs from "node:fs";
+import AxeBuilder from "@axe-core/playwright";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import type { ConversationDetailDTO, ResponseSnapshotDTO } from "../../lib/shared/contracts";
@@ -12,34 +12,56 @@ test.describe("Visual QA state captures (test fixtures)", () => {
   test.skip(process.env.CAPTURE_QA !== "1", "Opt-in screenshot capture");
 
   test("captures real empty states and fixture-driven interaction states", async ({ page, isMobile }) => {
-    const outDir = path.resolve("docs/screenshots/qa");
-    fs.mkdirSync(outDir, { recursive: true });
+    test.setTimeout(90000);
+    const device = test.info().project.name;
+    const outDir = path.resolve("docs/screenshots/qa", device);
+    const realDir = path.resolve("docs/screenshots/application", device);
     const now = new Date().toISOString();
-
-    if (!isMobile) {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.setViewportSize({ width: 1440, height: 900 });
-      await page.goto("/");
-      await expect(page.getByRole("heading", { name: /Make something worth a second look/i })).toBeVisible();
-      await page.waitForTimeout(200);
-      await page.screenshot({ path: path.join(outDir, "01-desktop-empty.png"), fullPage: false });
-      await page.screenshot({ path: path.resolve("docs/screenshots/desktop.png"), fullPage: false });
-
-      // Library empty
-      await page.locator("aside").getByRole("button", { name: "Library" }).click();
-      await expect(page.getByRole("heading", { name: "Generated works" })).toBeVisible();
-      await page.waitForTimeout(150);
-      await page.screenshot({ path: path.join(outDir, "15-desktop-library.png") });
-    } else {
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.setViewportSize({ width: 390, height: 844 });
-      await page.goto("/");
-      await expect(page.getByRole("heading", { name: /Make something worth a second look/i })).toBeVisible();
-      await page.waitForTimeout(200);
-      await page.screenshot({ path: path.join(outDir, "02-mobile-empty.png"), fullPage: false });
-      await page.screenshot({ path: path.resolve("docs/screenshots/mobile.png"), fullPage: false });
-      return;
-    }
+    const shot = async (name: string, real = false) => {
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        await Promise.all([...document.images].map(img => img.decode().catch(() => {})));
+      });
+      await page.waitForTimeout(100);
+      expect(await page.evaluate(() => [...document.querySelectorAll("main, main > div, article, figure, section")]
+        .filter(el => el.clientWidth).every(el => el.scrollWidth <= el.clientWidth + 1)), name).toBe(true);
+      if (["recipes", "library", "selected", "approval", "error", "refine"].includes(name)) {
+        const { violations } = await new AxeBuilder({page}).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+        expect(violations.map(v => [v.id, v.nodes.map(n => n.target)]), name).toEqual([]);
+      }
+      await page.screenshot({ path: path.join(real ? realDir : outDir, name + ".png") });
+    };
+    const nav = async (name: RegExp) => {
+      if (isMobile) await page.getByRole("button", { name: "Open conversation history" }).click();
+      await page.locator("aside:visible").getByRole("button", { name }).click();
+    };
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: /Make something worth a second look/i })).toBeVisible();
+    await shot("studio", true);
+    await page.getByText("Setup details").click();
+    await shot("setup", true);
+    await page.getByText("Setup details").click();
+    expect(await page.locator(".brief-footer").evaluate(el => el.clientHeight)).toBeLessThan(device === "mobile" ? 150 : 205);
+    await nav(/Library/);
+    await expect(page.getByText("No generated works yet")).toBeVisible();
+    await shot("library-empty", true);
+    await nav(/Recipes/);
+    await expect(page.getByText("No saved recipes yet")).toBeVisible();
+    await shot("recipes-empty", true);
+    await nav(/^Studio$/);
+    await page.getByRole("button", { name: /Product campaign/i }).click();
+    await shot("draft", true);
+    await page.getByRole("button", { name: "Save brief as recipe" }).click();
+    await shot("save", true);
+    await page.getByLabel("Recipe name").fill("Morning light");
+    await page.getByRole("button", { name: "Save recipe", exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await nav(/Recipes/);
+    await expect(page.getByText("Morning light", {exact:true})).toBeVisible();
+    await shot("recipes", true);
+    await page.getByRole("button", { name: /Edit recipe/ }).click();
+    await shot("edit", true);
 
     // Fixture-driven states (clearly labeled as test previews)
     const convId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -161,30 +183,35 @@ test.describe("Visual QA state captures (test fixtures)", () => {
       });
     });
 
-    // 03 Desktop active conversation + artifact + attachment + history thumbnail
+    await page.route("**/api/artifacts", r => r.fulfill({ json: {artifacts: [
+      { ...art1, conversationId: convId, conversationTitle: "Ceramic mug campaign" },
+      { ...art1, localId: "second", title: "Still life (fixture)", conversationId: convId,
+        conversationTitle: "Botanical series", primaryFile: {...art1.primaryFile, url: "/inspiration/editorial-botanical.jpg"} }
+    ]} }));
     await page.goto(`/chat/${convId}`);
     await expect(page.getByText(/Here is a clean still study/i)).toBeVisible();
-    await page.screenshot({ path: path.join(outDir, "03-desktop-active.png") });
-
-    // 07 Lightbox modal
+    await shot("active");
+    await expect(page.getByRole("button", { name: "Refine" })).toBeInViewport({ratio: 1});
     await page.getByRole("button", { name: "Expand media" }).click();
     await expect(page.getByRole("dialog")).toBeVisible();
-    await page.screenshot({ path: path.join(outDir, "07-lightbox.png") });
+    await shot("lightbox");
     await page.keyboard.press("Escape");
-
-    // 08 Refinement chip in composer
     await page.getByRole("button", { name: "Refine" }).click();
-    await expect(page.getByText(/Refining selected artifact/i)).toBeVisible();
-    await page.screenshot({ path: path.join(outDir, "08-refine-chip.png") });
-
-    // 04 Mobile active conversation
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(`/chat/${convId}`);
-    await expect(page.getByText(/Here is a clean still study/i)).toBeVisible();
-    await page.screenshot({ path: path.join(outDir, "04-mobile-active.png") });
-
-    // Back to desktop for remaining states
-    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(page.getByText(/Refining in this conversation/i)).toBeVisible();
+    await shot("refine");
+    await expect(page.getByRole("button", { name: "Expand media" })).toBeInViewport({ratio: 1});
+    expect(await page.locator(".brief-editor img").evaluate(el => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(50);
+    if (isMobile) {
+      await page.getByRole("button", { name: "Open conversation history" }).click();
+      await shot("drawer");
+      await page.keyboard.press("Escape");
+    }
+    await nav(/Library/);
+    await expect(page.getByRole("button", {name: /Inspect/})).toHaveCount(2);
+    await shot("library");
+    await page.getByRole("button", {name: /Inspect Ceramic/}).click();
+    await page.getByRole("button", {name: "Refine in studio"}).click();
+    await expect(page.locator(".brief-editor img")).toHaveCount(1);
 
     // 09 Clarification request
     currentDetail = makeDetail(
@@ -236,7 +263,16 @@ test.describe("Visual QA state captures (test fixtures)", () => {
     await page.goto(`/chat/${convId}`);
     await expect(page.getByRole("heading", { name: "One detail before I continue" })).toBeVisible();
     await page.waitForTimeout(150);
-    await page.screenshot({ path: path.join(outDir, "09-clarification.png") });
+    await shot("clarification");
+    await page.getByRole("radio").first().check();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("radio").last()).toBeChecked();
+    await shot("selected");
+    currentDetail.responses[0]!.hasPendingSubmission = true;
+    currentDetail.responses[0]!.observationState = "pending_submission";
+    await page.reload();
+    await expect(page.getByText("Resume with saved answer")).toBeVisible();
+    await shot("resume");
 
     // 10 Approval request
     currentDetail = makeDetail(
@@ -283,7 +319,8 @@ test.describe("Visual QA state captures (test fixtures)", () => {
     );
     await page.goto(`/chat/${convId}`);
     await expect(page.getByText("Approve motion pass")).toBeVisible();
-    await page.screenshot({ path: path.join(outDir, "10-approval.png") });
+    await expect(page.getByText(/step_motion_01/)).toBeHidden();
+    await shot("approval");
 
     // 11 Active generation state + 12 Recovery state
     currentDetail = makeDetail(
@@ -315,7 +352,27 @@ test.describe("Visual QA state captures (test fixtures)", () => {
     );
     await page.goto(`/chat/${convId}`);
     await expect(page.getByRole("button", { name: "Reconnect" })).toBeVisible();
-    await page.screenshot({ path: path.join(outDir, "11-activity-recovery.png") });
+    await shot("recovery");
+    const task = currentDetail.responses[0]!;
+    task.observationState = "live";
+    task.canRecover = false;
+    await page.route("**/api/responses/*/stream", route => route.fulfill({
+      contentType: "text/event-stream", body: encodeSseEvent({ type: "snapshot", data: task })
+        + encodeSseEvent({ type: "end", data: { responseId: task.localId, reason: "waiting_for_input" } }),
+    }));
+    await page.reload();
+    await expect(page.getByText("Generating media")).toBeVisible();
+    await shot("running");
+    task.status = "cancelling";
+    await page.reload();
+    await expect(page.getByText("Stopping…")).toBeVisible();
+    await shot("stopping");
+    task.status = "cancelled";
+    task.canCancel = false;
+    currentDetail.activeResponseId = null;
+    await page.reload();
+    await expect(page.getByText(/Stopped. Edit/)).toBeVisible();
+    await shot("stopped");
 
     // 13 Error state
     currentDetail = makeDetail([
@@ -332,8 +389,8 @@ test.describe("Visual QA state captures (test fixtures)", () => {
         pendingInputs: [],
         artifacts: [],
         error: {
-          code: "PROVIDER_AUTH_ERROR",
-          message: "The server's fal credentials lack permission for the Agent API (HTTP 403).",
+          code: "PROVIDER_PERMISSION_DENIED",
+          message: "The studio key needs additional permissions. Ask the owner to check Agent access.",
           recoverable: false,
           retryable: false,
         },
@@ -348,7 +405,28 @@ test.describe("Visual QA state captures (test fixtures)", () => {
       },
     ]);
     await page.goto(`/chat/${convId}`);
-    await expect(page.getByText(/HTTP 403/i)).toBeVisible();
-    await page.screenshot({ path: path.join(outDir, "13-error.png") });
+    await expect(page.getByText(/additional permissions/i).first()).toBeVisible();
+    await shot("error");
+    await page.getByText("Request details").click();
+    await shot("diagnostics");
+    await page.route("**/api/uploads", route => route.fulfill({json: {upload: {
+      localId: "fixture-upload", name: "product-campaign.jpg"
+    }}}));
+    await page.locator('input[type="file"]').setInputFiles("public/inspiration/product-campaign.jpg");
+    await expect(page.getByText("Uploading…")).toHaveCount(0);
+    await shot("attachment");
+    await page.getByRole("button", {name: "Remove product-campaign.jpg"}).click();
+    await page.route("**/api/artifacts", route => route.fulfill({ status: 503, json: {} }), {times: 1});
+    await nav(/Library/);
+    await expect(page.getByText("Couldn’t load your library.")).toBeVisible();
+    await shot("library-error");
+    await page.getByRole("button", {name:"Try again"}).click();
+    await expect(page.getByRole("button", {name: /Inspect/})).toHaveCount(2);
+    await page.route("**/api/recipes", route => route.fulfill({ status: 503, json: {} }), {times: 1});
+    await nav(/Recipes/);
+    await expect(page.getByText("Couldn’t load your recipes.")).toBeVisible();
+    await shot("recipes-error");
+    await page.getByRole("button", {name:"Try again"}).click();
+    await expect(page.getByRole("button", {name: "Use brief"})).toBeVisible();
   });
 });

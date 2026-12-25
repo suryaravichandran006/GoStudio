@@ -4,7 +4,7 @@ A conversational AI creative studio for creating images, directing motion, and r
 
 > Make something worth a second look.
 
-![FRAME desktop workspace](docs/screenshots/desktop.png)
+![FRAME desktop workspace](docs/screenshots/application/desktop/studio.png)
 
 ---
 
@@ -12,13 +12,13 @@ A conversational AI creative studio for creating images, directing motion, and r
 
 **Release status:** Engineering, visual design, accessibility, and deterministic test suites pass against the production build (`E2E_PRODUCTION=1`). A read-only fal Agent API check returned **HTTP 403 (account restricted/locked)**. Testing stayed at **$0.00**, so live generation, editing, and playback remain unverified until account access is restored. See [docs/IMPLEMENTATION_EVIDENCE.md](docs/IMPLEMENTATION_EVIDENCE.md).
 
-[Desktop workspace](docs/screenshots/desktop.png) · [Mobile workspace](docs/screenshots/mobile.png) · Both show the actual first-run state without a live key. Inspiration plates in the empty contact sheet are locally bundled static imagery (see [public/inspiration/PROVENANCE.md](public/inspiration/PROVENANCE.md)) and are clearly labeled as example inspiration — never as FRAME generations.
+[Desktop workspace](docs/screenshots/application/desktop/studio.png) · [Mobile workspace](docs/screenshots/application/mobile/studio.png) · Both show the actual first-run state without a live key. Inspiration plates in the empty contact sheet are locally bundled static imagery (see [public/inspiration/PROVENANCE.md](public/inspiration/PROVENANCE.md)) and are clearly labeled as example inspiration — never as FRAME generations.
 
 ### Implemented
 - **Real fal Agent SDK adapter (`@fal-ai/client@1.11.0-alpha.4`)** — server-only wrapper calling `agent.responses.create`, `retrieve`, `stream`, `answer`, `cancel`, `artifacts.retrieve`, and `storage.upload`. Zero fake providers or mock substitutions in production.
-- **Editorial contact-sheet workspace** — warm bone-paper canvas (`#F6F3EC`), charcoal gallery media matting (`#161513`), darkroom vermilion accent (`#C83E26`), locally bundled `Instrument Serif` + `DM Sans` + `JetBrains Mono` typography (`@fontsource`, zero external font CDN), and Swiss viewfinder aperture mark + SVG favicon.
-- **4-plate visual inspiration contact sheet** — draft-only starter plates (product campaign, editorial still life, image transformation, cinematic motion) that populate the composer without auto-spending.
-- **Creative brief composer** — multiline auto-grow input, lightweight `Auto | Image | Video` intent selector (transparently framing natural-language intent sent to fal), PNG/JPEG/WebP image upload with magic-byte checks, validated HTTPS reference URLs, drag-and-drop sheet, contextual refinement banner, and one-click save-as-recipe.
+- **Editorial contact-sheet workspace** — warm bone-paper canvas (`#F6F3EC`), charcoal lightbox (`#161513`), darkroom vermilion accent (`#C83E26`), locally bundled `Instrument Serif` + `DM Sans` + `JetBrains Mono` typography (`@fontsource`, zero external font CDN), and Swiss viewfinder aperture mark + SVG favicon.
+- **4-plate visual inspiration contact sheet** — draft-only starter plates (product campaign, editorial poster, surreal landscape, cinematic motion) that populate the composer without auto-spending.
+- **Creative brief composer** — multiline auto-grow input, lightweight `Auto | Image | Video` intent selector (transparently framing natural-language intent sent to fal), PNG/JPEG/WebP image upload with MIME, signature, 40-megapixel and decode checks, validated HTTPS reference URLs, drag-and-drop sheet, contextual refinement banner, and one-click save-as-recipe.
 - **Conversational thread & persistent history** — create, reopen, rename, and remove conversations from history, scoped to an opaque HttpOnly session cookie in SQLite (`node:sqlite`, WAL mode), displaying real artifact thumbnails when available.
 - **Creative Library & Saved Recipes (session-scoped)** — inspect real generated plates across conversations (never fictional gallery items), and save/edit/delete reusable prompt recipes that draft into the composer without spending credits.
 - **Separate create & observe lifecycle** — `POST /api/conversations/:id/messages` journals the exact SDK request and idempotency key inside a transaction *before* calling the provider; `GET /api/responses/:id/stream` observes existing responses via SSE (`snapshot`, `observation_error`, `heartbeat`, `end`) with bounded polling fallback.
@@ -30,15 +30,20 @@ A conversational AI creative studio for creating images, directing motion, and r
 
 | Feature | Status | Rationale |
 |---|---|---|
-| Streaming, image/video presentation, live activity, attachments, URLs, history, refinement, questions/approvals, download | Implemented (live verification blocked by fal HTTP 403) | Core creative workflow |
-| Saved creative recipes | **Implemented & verified locally** | High user value for repeatable briefs; zero paid spend |
-| Creative library | **Implemented & verified locally** | Reuses real artifact rows with session isolation |
-| Intent selector (`Auto` / `Image` / `Video`) | **Implemented & verified locally** | Lightweight natural-language framing sent honestly to Agent SDK |
-| Video attachments | **Deferred / live verification blocked** | Needs live testing of fal storage & video MIME limits |
-| Explicit model selection | **Deferred** | SDK exposes `agent.models.listAgentModels()`, currently HTTP 403; Auto default prevents premature complexity |
-| OpenUI forms | **Deferred to V2** | Custom accessible cards cover real `fal.input_request` shapes cleanly |
-| User accounts / login | **Deferred to V2** | Adds evaluator friction; session cookies + `DEMO_ACCESS_CODE` fit demo scope |
-| Audio / 3D generation | **Deferred to V2** | Kept outside V1 to protect image/video workflow focus |
+| Streaming, elapsed activity, cancellation and recovery | Implemented | SQLite and browser fixtures. Live provider run blocked |
+| Conversational image/video generation and refinement | Implemented, live unverified | SDK, artifact references and native media UI. No real generated result or playback verified |
+| Still uploads and HTTPS image references | Implemented, live unverified | Local decode and URL validation covered. Storage permission and remote retrieval untested |
+| Video upload or video URL | Deferred | Generic file input exists. Codec, storage and workflow acceptance unverified |
+| Clarifications and approvals | Implemented | Native controls, server validation and same-key recovery tested locally |
+| History, thumbnails, preview and download | Implemented | Local history and fixture media. Cross-origin downloads can open in a new tab |
+| Starter collection and intent selector | Implemented | Draft-only starters. Auto, Image and Video guide prompt wording |
+| Recipes and Library | Implemented | Session-owned recipe CRUD and generated work index. Links can expire |
+| Explicit reasoning or generation model picker | Deferred | Discovery blocked. See [SDK decisions](docs/DECISIONS.md#phase-iv-review) |
+| OpenUI and editable plans | V2 | Current structured requests use native forms |
+| Login, cross-device sync, team sharing | V2 | Current access uses an opaque cookie and optional evaluator code |
+| Audio and 3D generation controls | V2 | Focus remains on stills and motion |
+| Masks, trim, batch comparisons and durable exports | V2 | Require further media validation and retention decisions |
+| Hosted demo and recording | Pending | Local Docker verified. [Recording script](docs/DEMO_SCRIPT.md) awaits real generation |
 
 ---
 
@@ -67,6 +72,8 @@ npm ci
 test -f .env.local || cp .env.example .env.local
 npm run dev -- --hostname 127.0.0.1   # http://127.0.0.1:3000
 ```
+
+No key is needed for a first review. Choose Product campaign, edit the draft and use the bookmark to save a recipe. Reopen it from Recipes. Library stays empty until a real work exists. [Compare before and after, including separately labeled QA previews](docs/screenshots/README.md).
 
 Production build locally:
 ```bash
@@ -129,9 +136,12 @@ npm run typecheck
 npm run lint
 npm run test
 npm run build
-E2E_PRODUCTION=1 npm run test:e2e
+npx playwright install chromium --only-shell
+E2E_PRODUCTION=1 CAPTURE_QA=1 npm run test:e2e
 npm audit
 ```
+
+The capture flag rewrites the screenshot folders. Playwright launches a separate process with an empty key and a dedicated test database. Chromium emulates phone and tablet displays.
 
 See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the prepared `Dockerfile`, `/api/health` check, and persistent-disk hosting comparison, and [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) for the 3–5 minute recording plan.
 

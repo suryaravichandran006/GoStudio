@@ -41,3 +41,17 @@ it("distinguishes a locked account from invalid input without exposing the provi
   const result = await createRealFalAgentAdapter().createResponse({ input: "Test" }).catch(translateProviderError);
   expect(result).toMatchObject({ definitive: true, appError: { code: "PROVIDER_ACCOUNT_LOCKED" } });
 });
+
+it.each([
+  [401, "Unauthorized", "PROVIDER_INVALID_CREDENTIALS"],
+  [403, "Invalid API key", "PROVIDER_INVALID_CREDENTIALS"],
+  [403, "Your account has been suspended", "PROVIDER_ACCOUNT_LOCKED"],
+  [403, "Missing Agent permission", "PROVIDER_PERMISSION_DENIED"],
+  [403, "Forbidden", "PROVIDER_AUTH_ERROR"],
+] as const)("classifies %i %s without forwarding sensitive details", async (status, message, code) => {
+  vi.stubEnv("FAL_KEY", "test_only_dummy_" + code);
+  vi.stubGlobal("fetch", async () => Response.json({ error: { message: message + " private-detail" } }, { status }));
+  const result = await createRealFalAgentAdapter().createResponse({ input: "Test" }).catch(translateProviderError);
+  expect(result).toMatchObject({ definitive: true, appError: { code } });
+  expect(JSON.stringify(result)).not.toContain("private-detail");
+});

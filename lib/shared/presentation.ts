@@ -16,7 +16,7 @@ export function isActiveStatus(status: ResponseStatus): boolean {
 
 export function formatStatusLabel(status: ResponseStatus, observationState: ObservationState): string {
   if (observationState === "pending_submission") {
-    return "Answer saved; resume needed";
+    return "Resume your saved answer";
   }
   if (observationState === "expired") {
     return "Result no longer available";
@@ -126,23 +126,22 @@ export const STARTER_PROMPTS: StarterPromptItem[] = [
   {
     id: "botanical-poster",
     frameNo: "02",
-    category: "Editorial still life",
-    label: "Editorial poster",
-    prompt: "Create an editorial fine-art still life of dried eucalyptus and terracotta poppy seed pods in a smoked glass vessel on warm linen paper, dramatic raking side light, Swiss exhibition aesthetic, no text.",
+    category: "Editorial poster",
+    label: "Type & illustration",
+    prompt: "Design a vermilion exhibition poster titled “Field Notes” in oversized black italic lettering over an apricot sun, with a cut-paper silhouette of dried eucalyptus.",
     kind: "image",
-    imageUrl: "/inspiration/editorial-botanical.jpg",
-    alt: "Example inspiration: dried eucalyptus and poppy seed pods in smoked glass",
+    imageUrl: "/inspiration/field.svg",
+    alt: "Example inspiration: Field Notes poster in black and vermilion",
   },
   {
-    id: "image-transform",
+    id: "lunar-tide",
     frameNo: "03",
-    category: "Image transformation",
-    label: "Studio restyle",
-    prompt: "Restyle an attached object photograph into a contemporary studio still life on matte charcoal slate with soft overhead softbox lighting, tactile shadows, and crisp editorial detail.",
+    category: "Surreal landscape",
+    label: "Dream in blue",
+    prompt: "Illustrate a dark stone arch rising from a cobalt sea, framing an enormous apricot moon at dusk. Use a screen print palette and broken reflections.",
     kind: "image",
-    imageUrl: "/inspiration/image-transform.jpg",
-    alt: "Example inspiration: brushed aluminum headphones and linen sketchbook on slate",
-    note: "Best with a reference",
+    imageUrl: "/inspiration/tides.svg",
+    alt: "Example inspiration: an arch framing a giant moon over the sea",
   },
   {
     id: "studio-sunlight",

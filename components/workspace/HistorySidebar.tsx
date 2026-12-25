@@ -1,5 +1,7 @@
 "use client";
 
+import { Thumbnail } from "@/components/media/Thumbnail";
+
 import React, { useEffect, useState } from "react";
 import { Plus, X, MoreHorizontal, Pencil, Trash2, Check, Bookmark, LayoutGrid, MessageSquare } from "lucide-react";
 import type { ConversationSummaryDTO, SessionStatusDTO } from "@/lib/shared/contracts";
@@ -119,10 +121,10 @@ export function HistorySidebar({
             onSelectView("studio");
             onCloseMobile();
           }}
-          aria-current={activeView === "studio" && !activeId ? "page" : undefined}
-          className={`flex min-h-[38px] items-center gap-2.5 px-2.5 text-[13px] font-medium transition-colors ${
+          aria-current={activeView === "studio" ? "page" : undefined}
+          className={`flex min-h-[42px] items-center gap-2.5 px-2.5 text-[13px] font-medium transition-colors ${
             activeView === "studio"
-              ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[0_1px_0_rgba(22,21,19,0.06)]"
+              ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold [&_svg]:text-[var(--accent)]"
               : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           }`}
         >
@@ -136,9 +138,9 @@ export function HistorySidebar({
             onCloseMobile();
           }}
           aria-current={activeView === "library" ? "page" : undefined}
-          className={`flex min-h-[38px] items-center gap-2.5 px-2.5 text-[13px] font-medium transition-colors ${
+          className={`flex min-h-[42px] items-center gap-2.5 px-2.5 text-[13px] font-medium transition-colors ${
             activeView === "library"
-              ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[0_1px_0_rgba(22,21,19,0.06)]"
+              ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold [&_svg]:text-[var(--accent)]"
               : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           }`}
         >
@@ -152,9 +154,9 @@ export function HistorySidebar({
             onCloseMobile();
           }}
           aria-current={activeView === "recipes" ? "page" : undefined}
-          className={`flex min-h-[38px] items-center justify-between px-2.5 text-[13px] font-medium transition-colors ${
+          className={`flex min-h-[42px] items-center justify-between px-2.5 text-[13px] font-medium transition-colors ${
             activeView === "recipes"
-              ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[0_1px_0_rgba(22,21,19,0.06)]"
+              ? "bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold [&_svg]:text-[var(--accent)]"
               : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           }`}
         >
@@ -269,7 +271,7 @@ export function HistorySidebar({
                           }}
                           aria-current={selected ? "page" : undefined}
                           title={item.title}
-                          className={`relative flex min-h-[42px] w-full items-center gap-2.5 py-1.5 pl-2.5 pr-8 text-left text-[13px] transition-colors ${
+                          className={`relative flex min-h-[42px] w-full items-center gap-2.5 py-1.5 pl-2.5 pr-9 text-left text-[13px] transition-colors ${
                             selected
                               ? "bg-[var(--bg-surface)] font-medium text-[var(--text-primary)]"
                               : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
@@ -282,20 +284,14 @@ export function HistorySidebar({
                             />
                           )}
                           {item.thumbnailUrl ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={item.thumbnailUrl}
-                              alt=""
-                              aria-hidden="true"
-                              className="h-7 w-7 shrink-0 bg-[var(--bg-media-mat)] object-cover"
-                            />
+                            <Thumbnail key={item.thumbnailUrl} src={item.thumbnailUrl} className="size-10" />
                           ) : item.hasActiveResponse ? (
                             <span
                               aria-label="Active generation"
                               className="activity-pulse h-2 w-2 shrink-0 rounded-full bg-[var(--accent)]"
                             />
                           ) : null}
-                          <span className="truncate">{item.title}</span>
+                          <span className="line-clamp-2 leading-snug [overflow-wrap:anywhere]">{item.title}</span>
                         </button>
 
                         <button
@@ -305,7 +301,7 @@ export function HistorySidebar({
                             e.stopPropagation();
                             setMenuId(menuId === item.localId ? null : item.localId);
                           }}
-                          className="absolute right-1 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center text-[var(--text-muted)] pointer-fine:opacity-0 transition-opacity hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:opacity-100 group-hover:opacity-100"
+                          className="absolute right-1 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center text-[var(--text-muted)] pointer-fine:opacity-0 transition-opacity hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:opacity-100 group-hover:opacity-100"
                         >
                           <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
@@ -353,14 +349,14 @@ export function HistorySidebar({
         {session ? (
           session.configured ? (
             <div className="space-y-1">
-              <p className="text-[var(--text-secondary)]">Session-scoped studio</p>
+              <p className="text-[var(--text-secondary)]">This browser</p>
               <p className="font-mono-meta text-[11px]">
                 {session.limits.sessionStartsUsed}/{session.limits.sessionDailyStartLimit} starts today
               </p>
             </div>
           ) : (
             <p className="leading-relaxed text-[var(--text-muted)]">
-              History stays in this browser session.
+              History is linked to this browser.
             </p>
           )
         ) : (
