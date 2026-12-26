@@ -13,7 +13,7 @@ out/
 !.env.example
 
 # Local SQLite database & WAL files
-data/
+/data/
 *.db
 *.db-wal
 *.db-shm
@@ -22,7 +22,7 @@ data/
 *.sqlite-shm
 
 # Temporary uploads & logs
-uploads/
+/uploads/
 *.log
 npm-debug.log*
 

@@ -10,9 +10,11 @@ import type {
 import type {
   ArtifactDTO,
   ArtifactFileDTO,
+  ArtifactKind,
   NormalizedErrorDTO,
   OperationSummaryDTO,
   PendingInputDTO,
+  PlanBlockDTO,
   ResponsePhase,
   ResponseSnapshotDTO,
   ResponseStatus,
@@ -62,11 +64,15 @@ export function normalizeArtifactFiles(rawFiles: AgentArtifact["files"]): Artifa
   return result;
 }
 
-export function inferArtifactKind(artifact: AgentArtifact, files: ArtifactFileDTO[]): "image" | "video" | "other" {
+export function inferArtifactKind(artifact: AgentArtifact, files: ArtifactFileDTO[]): ArtifactKind {
   if (artifact.media_type === "image") return "image";
   if (artifact.media_type === "video") return "video";
+  if (artifact.media_type === "audio") return "audio";
+  if (artifact.media_type === "3d") return "3d";
   if (files.some((f) => f.mimeType.startsWith("video/"))) return "video";
   if (files.some((f) => f.mimeType.startsWith("image/"))) return "image";
+  if (files.some((f) => f.mimeType.startsWith("audio/"))) return "audio";
+  if (files.some((f) => f.mimeType.includes("gltf") || f.mimeType.includes("glb") || f.mimeType.startsWith("model/"))) return "3d";
   return "other";
 }
 
@@ -192,6 +198,39 @@ export function extractAssistantText(view: AgentResponseView): string {
   return parts.join("\n\n");
 }
 
+function extractPlanBlocks(view: AgentResponseView): PlanBlockDTO[] {
+  const plans: PlanBlockDTO[] = [];
+  for (const item of view.output ?? []) {
+    if (item.type !== "message") continue;
+    const msg = item as AgentMessage;
+    for (const block of msg.content ?? []) {
+      if (block.type !== "fal.block" || block.kind !== "plan") continue;
+      const data = block.data as Record<string, unknown> | null;
+      const rawSteps = Array.isArray(data?.steps) ? data.steps : [];
+      const steps = rawSteps
+        .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === "object"))
+        .map((s, idx) => ({
+          id: typeof s.id === "string" && s.id ? s.id : `step-${idx + 1}`,
+          label: typeof s.label === "string" && s.label.trim() ? s.label.trim() : `Step ${idx + 1}`,
+          detail: typeof s.detail === "string" ? s.detail : undefined,
+          endpointId: typeof s.endpoint_id === "string" ? s.endpoint_id : null,
+          modelPinned: Boolean(s.model_pinned),
+          requiresApproval: Boolean(s.requires_approval),
+        }));
+      if (steps.length > 0) {
+        plans.push({
+          id: block.id,
+          revision: typeof block.revision === "number" ? block.revision : 1,
+          title: typeof data?.title === "string" ? data.title : undefined,
+          steps,
+          fallbackText: typeof block.fallback_text === "string" ? block.fallback_text : undefined,
+        });
+      }
+    }
+  }
+  return plans;
+}
+
 export interface NormalizeResponseResult {
   snapshot: ResponseSnapshotDTO;
   rawArtifacts: Array<{ artifact: AgentArtifact; operationError?: string }>;
@@ -269,14 +308,21 @@ export function normalizeAgentResponse(params: {
   const artifacts: ArtifactDTO[] = [];
   const seenArtifactIds = new Set<string>();
 
+  const finalProviderIds = new Set(Array.isArray(view.fal?.final_artifact_ids) ? view.fal.final_artifact_ids : []);
+  const finalArtifactIds: string[] = [];
+
   for (const art of rawArtifactItems) {
     if (seenArtifactIds.has(art.id)) continue;
     seenArtifactIds.add(art.id);
     const opError = operationErrorByArtifactId.get(art.id);
     rawArtifacts.push({ artifact: art, operationError: opError });
     const localId = existingArtifactIdMap.get(art.id) ?? makeLocalArtifactId();
-    artifacts.push(normalizeArtifact(art, localId, localResponseId, nowIso, opError));
+    const isFinal = finalProviderIds.has(art.id);
+    if (isFinal) finalArtifactIds.push(localId);
+    const normalized = normalizeArtifact(art, localId, localResponseId, nowIso, opError);
+    artifacts.push(isFinal ? { ...normalized, isFinal: true } : normalized);
   }
+  const plans = extractPlanBlocks(view);
 
   let error: NormalizedErrorDTO | null = null;
   if (view.error) {
@@ -320,6 +366,8 @@ export function normalizeAgentResponse(params: {
     operations,
     pendingInputs,
     artifacts,
+    plans,
+    finalArtifactIds,
     error,
     partialErrors,
     observationState,

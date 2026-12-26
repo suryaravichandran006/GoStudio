@@ -4,16 +4,21 @@ import { thumbnail } from "@/lib/shared/media";
 import crypto from "node:crypto";
 import type { AgentAnswer, AgentInputContent, AgentRequest } from "@fal-ai/client";
 import type {
+  AgentModelOptionDTO,
   AnswerInputPayload,
   ArtifactDTO,
+  GenerationSettingsDTO,
+  GenerationSummaryDTO,
   MessageAttachmentDTO,
+  PlanBlockDTO,
   ResponseSnapshotDTO,
   UploadedReferenceDTO,
 } from "@/lib/shared/contracts";
 import { isActiveStatus, isTerminalStatus } from "@/lib/shared/presentation";
 import {
+  ALLOWED_IMAGE_MIME_TYPES,
   deriveConversationTitle,
-  detectImageMimeFromBytes,
+  detectMediaMimeFromBytes,
   sanitizeDisplayFilename,
 } from "@/lib/shared/validation";
 import { getDb, runInTransaction } from "./db";
@@ -52,6 +57,7 @@ export interface SendMessageCommandInput {
     | { kind: "url"; url: string; label?: string }
     | { kind: "artifact"; artifactId: string }
   >;
+  settings?: GenerationSettingsDTO;
 }
 
 export interface SendMessageResult {
@@ -73,6 +79,7 @@ export async function sendMessageCommand(input: SendMessageCommandInput): Promis
       conversationId: input.conversationId,
       text: input.text,
       attachments: input.attachments,
+      settings: input.settings ?? null,
     }),
   );
 
@@ -126,14 +133,18 @@ export async function sendMessageCommand(input: SendMessageCommandInput): Promis
   for (const att of input.attachments) {
     if (att.kind === "upload") {
       const upload = getOwnedUploadRow(input.ownerSessionId, att.uploadId);
-      contentParts.push({ type: "input_image", image_url: upload.provider_url });
+      if (ALLOWED_IMAGE_MIME_TYPES.has(upload.mime_type)) {
+        contentParts.push({ type: "input_image", image_url: upload.provider_url });
+      } else {
+        contentParts.push({ type: "input_file", file_url: upload.provider_url, mime_type: upload.mime_type });
+      }
       messageAttachments.push({
         id: upload.local_id,
         kind: "upload",
         name: upload.filename,
         mimeType: upload.mime_type,
         sizeBytes: upload.size_bytes,
-        previewUrl: upload.provider_url,
+        previewUrl: ALLOWED_IMAGE_MIME_TYPES.has(upload.mime_type) ? upload.provider_url : undefined,
       });
     } else if (att.kind === "url") {
       contentParts.push({ type: "input_image", image_url: att.url });
@@ -177,8 +188,48 @@ export async function sendMessageCommand(input: SendMessageCommandInput): Promis
     }
   }
 
+  const settings = input.settings;
+  const hasPrefs = Boolean(
+    settings &&
+      (settings.aspectRatio ||
+        settings.resolution ||
+        typeof settings.duration === "number" ||
+        typeof settings.generateAudio === "boolean"),
+  );
+  const hasOverrides = Boolean(hasPrefs || typeof settings?.reviewBeforeGenerating === "boolean");
+  const hasFalOpts = Boolean(hasOverrides || (settings?.skills && settings.skills.length > 0));
+
   const sdkRequest: AgentRequest = {
     ...(conv.provider_conversation_id ? { conversation: conv.provider_conversation_id } : {}),
+    ...(settings?.model ? { model: settings.model } : {}),
+    ...(hasFalOpts
+      ? {
+          fal: {
+            ...(hasOverrides
+              ? {
+                  generation_settings_overrides: {
+                    ...(hasPrefs
+                      ? {
+                          preferences: {
+                            ...(settings?.aspectRatio ? { aspect_ratio: settings.aspectRatio } : {}),
+                            ...(settings?.resolution ? { resolution: settings.resolution } : {}),
+                            ...(typeof settings?.duration === "number" ? { duration: settings.duration } : {}),
+                            ...(typeof settings?.generateAudio === "boolean"
+                              ? { generate_audio: settings.generateAudio }
+                              : {}),
+                          },
+                        }
+                      : {}),
+                    ...(typeof settings?.reviewBeforeGenerating === "boolean"
+                      ? { reviewBeforeGenerating: settings.reviewBeforeGenerating }
+                      : {}),
+                  },
+                }
+              : {}),
+            ...(settings?.skills && settings.skills.length > 0 ? { skills: settings.skills } : {}),
+          },
+        }
+      : {}),
     input:
       messageAttachments.length === 0
         ? input.text
@@ -798,43 +849,53 @@ export async function uploadReferenceImageCommand(params: {
   if (params.bytes.byteLength === 0) {
     throw new AppError({ status: 400, code: "EMPTY_FILE", message: "The selected file is empty." });
   }
-  if (params.bytes.byteLength > env.uploadMaxBytes) {
-    throw new AppError({
-      status: 413,
-      code: "FILE_TOO_LARGE",
-      message: `Images must be ${Math.floor(env.uploadMaxBytes / (1024 * 1024))} MB or smaller.`,
-    });
-  }
 
-  const detectedMime = detectImageMimeFromBytes(params.bytes);
+  const detectedMime = detectMediaMimeFromBytes(params.bytes);
   if (!detectedMime) {
     throw new AppError({
       status: 415,
       code: "UNSUPPORTED_MEDIA_TYPE",
-      message: "Only PNG, JPEG, and WebP images are supported right now.",
+      message: "Supported formats: PNG, JPEG, WebP images; MP4, WebM video; MP3, WAV audio.",
     });
   }
 
-  if (params.declaredMime && params.declaredMime !== detectedMime && !(params.declaredMime === "image/jpg" && detectedMime === "image/jpeg")) {
+  const isImage = ALLOWED_IMAGE_MIME_TYPES.has(detectedMime);
+  const maxAllowedBytes = isImage ? env.uploadMaxBytes : env.uploadMaxVideoBytes;
+  if (params.bytes.byteLength > maxAllowedBytes) {
+    throw new AppError({
+      status: 413,
+      code: "FILE_TOO_LARGE",
+      message: `${isImage ? "Images" : "Video and audio files"} must be ${Math.floor(maxAllowedBytes / (1024 * 1024))} MB or smaller.`,
+    });
+  }
+
+  if (
+    params.declaredMime &&
+    params.declaredMime !== detectedMime &&
+    !(params.declaredMime === "image/jpg" && detectedMime === "image/jpeg") &&
+    !(params.declaredMime === "audio/mp3" && detectedMime === "audio/mpeg")
+  ) {
     throw new AppError({
       status: 415,
       code: "MIME_MISMATCH",
-      message: "The file contents do not match the declared image type.",
+      message: "The file contents do not match the declared media type.",
     });
   }
 
-  // A signature alone also matches truncated files. Decode before sending bytes to storage.
-  try {
-    const image = sharp(params.bytes, { limitInputPixels: 40_000_000, failOn: "warning" });
-    const metadata = await image.metadata();
-    if ("image/" + metadata.format !== detectedMime || (metadata.pages ?? 1) > 1) throw new Error();
-    await image.stats();
-  } catch {
-    throw new AppError({ status: 415, code: "INVALID_IMAGE",
-      message: "Choose a readable still image up to 40 megapixels." });
+  // A signature alone also matches truncated files. Decode still images before sending bytes to storage.
+  if (isImage) {
+    try {
+      const image = sharp(params.bytes, { limitInputPixels: 40_000_000, failOn: "warning" });
+      const metadata = await image.metadata();
+      if ("image/" + metadata.format !== detectedMime || (metadata.pages ?? 1) > 1) throw new Error();
+      await image.stats();
+    } catch {
+      throw new AppError({ status: 415, code: "INVALID_IMAGE",
+        message: "Choose a readable still image up to 40 megapixels." });
+    }
   }
 
-  const safeName = sanitizeDisplayFilename(params.originalFilename, "reference.png");
+  const safeName = sanitizeDisplayFilename(params.originalFilename, isImage ? "reference.png" : "reference");
   const arrayBuffer = params.bytes.buffer.slice(
     params.bytes.byteOffset,
     params.bytes.byteOffset + params.bytes.byteLength,
@@ -857,9 +918,211 @@ export async function uploadReferenceImageCommand(params: {
     throw new AppError({
       status: 502,
       code: "UPLOAD_FAILED",
-      message: "Couldn’t upload your image. Remove it and try again.",
+      message: "Couldn’t upload your reference file. Remove it and try again.",
       retryable: true,
     });
+  }
+}
+
+export async function listAgentModelsCommand(): Promise<AgentModelOptionDTO[]> {
+  const adapter = getFalAgentAdapter();
+  if (!adapter.listAgentModels) {
+    throw new AppError({ status: 501, code: "NOT_SUPPORTED", message: "Model discovery is unavailable." });
+  }
+  try {
+    return await adapter.listAgentModels();
+  } catch (err) {
+    throw translateProviderError(err).appError;
+  }
+}
+
+export async function selectFinalArtifactsCommand(params: {
+  ownerSessionId: string;
+  localResponseId: string;
+  localArtifactIds: string[];
+  expectedSequenceNumber: number;
+}): Promise<ResponseSnapshotDTO> {
+  const { response } = getOwnedResponseRow(params.ownerSessionId, params.localResponseId);
+  if (!response.provider_response_id) {
+    throw new AppError({ status: 409, code: "RESPONSE_NOT_ACCEPTED", message: "This generation hasn't completed yet." });
+  }
+
+  const db = getDb();
+  const providerIds: string[] = [];
+  for (const localArtId of params.localArtifactIds) {
+    const art = getOwnedArtifactRow(params.ownerSessionId, localArtId);
+    if (art.local_response_id !== params.localResponseId) {
+      throw new AppError({ status: 422, code: "ARTIFACT_WRONG_RESPONSE", message: "Selected plates must belong to this response." });
+    }
+    providerIds.push(art.provider_artifact_id);
+  }
+
+  const adapter = getFalAgentAdapter();
+  if (!adapter.selectFinalArtifacts) {
+    // Fallback local final marking when SDK helper isn't mocked
+    db.prepare("UPDATE responses SET final_artifact_ids_json = ?, updated_at = ? WHERE local_id = ?").run(
+      JSON.stringify(params.localArtifactIds),
+      new Date().toISOString(),
+      params.localResponseId,
+    );
+    return getResponseSnapshotDto(params.localResponseId)!;
+  }
+
+  try {
+    const view = await adapter.selectFinalArtifacts(response.provider_response_id, {
+      artifact_ids: providerIds,
+      expected_sequence_number: params.expectedSequenceNumber,
+    });
+    const normalized = normalizeAgentResponse({
+      view,
+      localResponseId: params.localResponseId,
+      localConversationId: response.conversation_id,
+      startedAt: response.started_at,
+      existingArtifactIdMap: getExistingArtifactIdMap(params.localResponseId),
+      makeLocalArtifactId: () => crypto.randomUUID(),
+      observationState: "idle",
+    });
+    return persistNormalizedSnapshot(params.ownerSessionId, normalized.snapshot);
+  } catch (err) {
+    throw translateProviderError(err).appError;
+  }
+}
+
+export async function updatePlanCommand(params: {
+  ownerSessionId: string;
+  planId: string;
+  conversationId: string;
+  expectedRevision: number;
+  title?: string;
+  steps: Array<{
+    id?: string;
+    label: string;
+    endpointId?: string | null;
+    modelPinned: boolean;
+    requiresApproval: boolean;
+  }>;
+}): Promise<PlanBlockDTO> {
+  const conv = getOwnedConversationRow(params.ownerSessionId, params.conversationId);
+  if (!conv.provider_conversation_id) {
+    throw new AppError({ status: 409, code: "CONVERSATION_NOT_LINKED", message: "This conversation is not yet linked to fal." });
+  }
+  const adapter = getFalAgentAdapter();
+  if (!adapter.updatePlan) {
+    throw new AppError({ status: 501, code: "PLANS_UNAVAILABLE", message: "Plan editing is unavailable." });
+  }
+  try {
+    const updated = await adapter.updatePlan(params.planId, {
+      conversation: conv.provider_conversation_id,
+      expected_revision: params.expectedRevision,
+      ...(params.title !== undefined ? { title: params.title } : {}),
+      steps: params.steps.map((s) => ({
+        ...(s.id ? { id: s.id } : {}),
+        label: s.label,
+        endpoint_id: s.endpointId ?? null,
+        model_pinned: s.modelPinned,
+        requires_approval: s.requiresApproval,
+      })),
+    });
+    return {
+      id: updated.id,
+      revision: updated.revision,
+      title: updated.data.title,
+      steps: updated.data.steps.map((s) => ({
+        id: s.id,
+        label: s.label,
+        detail: s.detail,
+        endpointId: s.endpoint_id ?? null,
+        modelPinned: Boolean(s.model_pinned),
+        requiresApproval: Boolean(s.requires_approval),
+      })),
+      fallbackText: updated.fallback_text,
+    };
+  } catch (err) {
+    throw translateProviderError(err).appError;
+  }
+}
+
+export async function runPlanCommand(params: {
+  ownerSessionId: string;
+  planId: string;
+  conversationId: string;
+  expectedRevision: number;
+}): Promise<ResponseSnapshotDTO> {
+  const conv = getOwnedConversationRow(params.ownerSessionId, params.conversationId);
+  if (!conv.provider_conversation_id) {
+    throw new AppError({ status: 409, code: "CONVERSATION_NOT_LINKED", message: "This conversation is not yet linked to fal." });
+  }
+  const adapter = getFalAgentAdapter();
+  if (!adapter.runPlan) {
+    throw new AppError({ status: 501, code: "PLANS_UNAVAILABLE", message: "Plan execution is unavailable." });
+  }
+  const nowIso = new Date().toISOString();
+  const localResponseId = crypto.randomUUID();
+  const db = getDb();
+  runInTransaction(db, () => {
+    reserveStartQuota(params.ownerSessionId, localResponseId, nowIso);
+    db.prepare(
+      `INSERT INTO responses (
+         local_id, conversation_id, provider_response_id, provider_conversation_id,
+         status, phase, sequence, output_text, operations_json, pending_inputs_json,
+         plans_json, final_artifact_ids_json, error_json, partial_errors_json,
+         observation_state, has_pending_submission, started_at, updated_at, completed_at
+       ) VALUES (?, ?, NULL, ?, 'starting', 'starting', -1, '', '[]', '[]', '[]', '[]', NULL, '[]', 'idle', 0, ?, ?, NULL)`,
+    ).run(localResponseId, params.conversationId, conv.provider_conversation_id, nowIso, nowIso);
+  });
+  try {
+    const view = await adapter.runPlan(params.planId, {
+      conversation: conv.provider_conversation_id,
+      expected_revision: params.expectedRevision,
+    });
+    const normalized = normalizeAgentResponse({
+      view,
+      localResponseId,
+      localConversationId: params.conversationId,
+      startedAt: nowIso,
+      existingArtifactIdMap: getExistingArtifactIdMap(localResponseId),
+      makeLocalArtifactId: () => crypto.randomUUID(),
+      observationState: "idle",
+    });
+    const saved = persistNormalizedSnapshot(params.ownerSessionId, normalized.snapshot);
+    commitStartQuota(localResponseId);
+    return saved;
+  } catch (err) {
+    const translated = translateProviderError(err);
+    if (translated.definitive) {
+      releaseStartQuota(localResponseId);
+    }
+    throw translated.appError;
+  }
+}
+
+export async function getConversationSummaryCommand(
+  ownerSessionId: string,
+  conversationId: string,
+): Promise<GenerationSummaryDTO | null> {
+  const conv = getOwnedConversationRow(ownerSessionId, conversationId);
+  if (!conv.provider_conversation_id) return null;
+  const adapter = getFalAgentAdapter();
+  if (!adapter.getGenerationSummary) return null;
+  try {
+    const summary = await adapter.getGenerationSummary(conv.provider_conversation_id);
+    return {
+      counts: summary.counts,
+      costsNanoUsd: summary.costsNanoUsd,
+      models: summary.models.map((m) => ({
+        endpointId: m.endpointId,
+        modality: m.modality,
+        count: m.count,
+        costNanoUsd: m.costNanoUsd,
+        title: m.title,
+      })),
+      totalCount: summary.totalCount,
+      totalCostNanoUsd: summary.totalCostNanoUsd,
+      pricedRequestCount: summary.pricedRequestCount,
+      unpricedRequestCount: summary.unpricedRequestCount,
+    };
+  } catch (err) {
+    throw translateProviderError(err).appError;
   }
 }
 

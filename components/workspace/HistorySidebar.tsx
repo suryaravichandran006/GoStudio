@@ -3,7 +3,7 @@
 import { Thumbnail } from "@/components/media/Thumbnail";
 
 import React, { useEffect, useState } from "react";
-import { Plus, X, MoreHorizontal, Pencil, Trash2, Check, Bookmark, LayoutGrid, MessageSquare } from "lucide-react";
+import { Plus, X, MoreHorizontal, Pencil, Trash2, Check, Bookmark, LayoutGrid, MessageSquare, User } from "lucide-react";
 import type { ConversationSummaryDTO, SessionStatusDTO } from "@/lib/shared/contracts";
 import { groupConversationsByDate } from "@/lib/shared/presentation";
 import { BrandMark } from "@/components/primitives/BrandMark";
@@ -23,6 +23,7 @@ interface HistorySidebarProps {
   onSelectConversation: (id: string) => void;
   onRenameConversation: (id: string, title: string) => Promise<void>;
   onArchiveConversation: (id: string) => Promise<void>;
+  onOpenAccount?: () => void;
 }
 
 export function HistorySidebar({
@@ -38,6 +39,7 @@ export function HistorySidebar({
   onSelectConversation,
   onRenameConversation,
   onArchiveConversation,
+  onOpenAccount,
 }: HistorySidebarProps) {
   const closeRef = React.useRef<HTMLButtonElement>(null);
   const [menuId, setMenuId] = useState<string | null>(null);
@@ -345,22 +347,37 @@ export function HistorySidebar({
         )}
       </nav>
 
-      <div className="shrink-0 border-t border-[var(--border-subtle)] px-4 py-3.5 text-xs text-[var(--text-muted)]">
+      <div className="shrink-0 space-y-2 border-t border-[var(--border-subtle)] px-4 py-3.5 text-xs text-[var(--text-muted)]">
         {session ? (
           session.configured ? (
-            <div className="space-y-1">
-              <p className="text-[var(--text-secondary)]">This browser</p>
+            <div className="space-y-0.5">
+              <p className="text-[var(--text-secondary)]">
+                {session.account ? session.account.displayName : "This browser"}
+              </p>
               <p className="font-mono-meta text-[11px]">
                 {session.limits.sessionStartsUsed}/{session.limits.sessionDailyStartLimit} starts today
               </p>
             </div>
           ) : (
             <p className="leading-relaxed text-[var(--text-muted)]">
-              History is linked to this browser.
+              {session.account ? `Signed in as ${session.account.displayName}` : "History is linked to this browser."}
             </p>
           )
         ) : (
           <p>Connecting session…</p>
+        )}
+        {onOpenAccount && (
+          <button
+            type="button"
+            onClick={() => {
+              onOpenAccount();
+              onCloseMobile();
+            }}
+            className="flex min-h-[34px] w-full items-center gap-2 border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--text-primary)]"
+          >
+            <User className="h-3.5 w-3.5 text-[var(--text-muted)]" aria-hidden="true" />
+            <span className="truncate">{session?.account ? "Account & data" : "Account / sync"}</span>
+          </button>
         )}
       </div>
     </div>

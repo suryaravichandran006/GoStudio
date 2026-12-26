@@ -156,7 +156,7 @@ export const STARTER_PROMPTS: StarterPromptItem[] = [
   },
 ];
 
-export function formatPromptWithIntent(prompt: string, intent: "auto" | "image" | "video"): string {
+export function formatPromptWithIntent(prompt: string, intent: "auto" | "image" | "video" | "audio" | "3d"): string {
   const trimmed = prompt.trim();
   if (!trimmed || intent === "auto") return trimmed;
   if (intent === "image") {
@@ -164,7 +164,17 @@ export function formatPromptWithIntent(prompt: string, intent: "auto" | "image" 
       ? trimmed
       : `Create an image: ${trimmed}`;
   }
-  return /\b(video|clip|shot|animation|animate|motion|footage)\b/i.test(trimmed)
+  if (intent === "video") {
+    return /\b(video|clip|shot|animation|animate|motion|footage)\b/i.test(trimmed)
+      ? trimmed
+      : `Create a short video: ${trimmed}`;
+  }
+  if (intent === "audio") {
+    return /\b(audio|music|sound|voice|narration|track|sfx|soundscape)\b/i.test(trimmed)
+      ? trimmed
+      : `Create audio: ${trimmed}`;
+  }
+  return /\b(3d|model|mesh|glb|sculpt|asset)\b/i.test(trimmed)
     ? trimmed
-    : `Create a short video: ${trimmed}`;
+    : `Create a 3D model: ${trimmed}`;
 }

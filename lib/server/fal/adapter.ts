@@ -4,11 +4,15 @@ import {
   AgentRequestError,
   type AgentAnswer,
   type AgentArtifact,
+  type AgentGenerationSummary,
+  type AgentPlanBlock,
+  type AgentPlanUpdate,
   type AgentRequest,
   type AgentRequestOptions,
   type AgentResponseView,
   type AgentStreamOptions,
 } from "@fal-ai/client";
+import type { AgentModelOptionDTO } from "@/lib/shared/contracts";
 import { AppError, sanitizeErrorText } from "../errors";
 import { getServerFalClient } from "./client";
 
@@ -24,6 +28,15 @@ export interface FalAgentAdapter {
   cancelResponse(responseId: string, options?: AgentRequestOptions): Promise<AgentResponseView>;
   retrieveArtifact(artifactId: string, revision?: 1): Promise<AgentArtifact>;
   uploadFile(file: Blob): Promise<string>;
+  listAgentModels?(): Promise<AgentModelOptionDTO[]>;
+  selectFinalArtifacts?(
+    responseId: string,
+    input: { artifact_ids: string[]; expected_sequence_number: number },
+  ): Promise<AgentResponseView>;
+  updatePlan?(planId: string, change: AgentPlanUpdate): Promise<AgentPlanBlock>;
+  runPlan?(planId: string, input: { conversation: string; expected_revision: number }): Promise<AgentResponseView>;
+  getGenerationSummary?(conversationId: string): Promise<AgentGenerationSummary>;
+  deleteConversation?(conversationId: string): Promise<{ id: string; deleted: boolean }>;
 }
 
 /**
@@ -182,6 +195,24 @@ export function createRealFalAgentAdapter(): FalAgentAdapter {
       return getServerFalClient().storage.upload(file, {
         lifecycle: { expiresIn: "1d" },
       });
+    },
+    listAgentModels() {
+      return getServerFalClient().agent.models.listAgentModels();
+    },
+    selectFinalArtifacts(responseId, input) {
+      return getServerFalClient().agent.responses.selectFinalArtifacts(responseId, input);
+    },
+    updatePlan(planId, change) {
+      return getServerFalClient().agent.plans.update(planId, change);
+    },
+    runPlan(planId, input) {
+      return getServerFalClient().agent.plans.run(planId, input);
+    },
+    getGenerationSummary(conversationId) {
+      return getServerFalClient().agent.conversations.generationSummary(conversationId);
+    },
+    deleteConversation(conversationId) {
+      return getServerFalClient().agent.conversations.delete(conversationId);
     },
   };
 }

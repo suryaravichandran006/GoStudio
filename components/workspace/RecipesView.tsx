@@ -135,6 +135,8 @@ export function RecipesView({
                 <option value="auto">Auto</option>
                 <option value="image">Image</option>
                 <option value="video">Video</option>
+                <option value="audio">Audio</option>
+                <option value="3d">3D</option>
               </select>
             </div>
           </div>

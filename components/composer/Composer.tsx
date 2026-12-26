@@ -3,8 +3,9 @@
 import { Thumbnail } from "@/components/media/Thumbnail";
 
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowUp, BookmarkPlus, CornerDownRight, Link2, Loader2, Paperclip, X } from "lucide-react";
-import type { CreativeIntent } from "@/lib/shared/contracts";
+import { ArrowUp, BookmarkPlus, CornerDownRight, Link2, Loader2, Paperclip, SlidersHorizontal, X } from "lucide-react";
+import type { CreativeIntent, GenerationSettingsDTO } from "@/lib/shared/contracts";
+import { countActiveSettings, StudioControlsPopover } from "@/components/composer/StudioControlsPopover";
 import { MAX_ATTACHMENTS, MAX_PROMPT_CHARS, validateReferenceUrl } from "@/lib/shared/validation";
 import { formatBytes, formatPromptWithIntent } from "@/lib/shared/presentation";
 
@@ -34,6 +35,9 @@ interface ComposerProps {
   onRemoveAttachment: (clientId: string) => void;
   onSaveRecipe?: () => void;
   onSubmit: () => void;
+  settings?: GenerationSettingsDTO;
+  onSettingsChange?: (settings: GenerationSettingsDTO) => void;
+  configured?: boolean;
   disabled?: boolean;
   disabledReason?: string | null;
   submitting?: boolean;
@@ -46,6 +50,8 @@ const INTENTS: Array<{ id: CreativeIntent; label: string }> = [
   { id: "auto", label: "Auto" },
   { id: "image", label: "Image" },
   { id: "video", label: "Video" },
+  { id: "audio", label: "Audio" },
+  { id: "3d", label: "3D" },
 ];
 
 export function Composer({
@@ -59,6 +65,9 @@ export function Composer({
   onRemoveAttachment,
   onSaveRecipe,
   onSubmit,
+  settings = {},
+  onSettingsChange,
+  configured = false,
   disabled = false,
   disabledReason = null,
   submitting = false,
@@ -72,7 +81,9 @@ export function Composer({
   const [urlOpen, setUrlOpen] = useState(false);
   const [urlInput, setUrlInput] = useState("");
   const [urlError, setUrlError] = useState<string | null>(null);
+  const [controlsOpen, setControlsOpen] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const activeSettingsCount = countActiveSettings(settings);
 
   // Auto-grow textarea between 1 and ~6 lines
   useEffect(() => {
@@ -145,6 +156,15 @@ export function Composer({
         <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center border-2 border-dashed border-[var(--accent)] bg-[var(--bg-surface)]/95 text-sm font-medium text-[var(--accent)]">
           Drop a PNG, JPEG, or WebP reference image
         </div>
+      )}
+
+      {controlsOpen && onSettingsChange && (
+        <StudioControlsPopover
+          settings={settings}
+          onChange={onSettingsChange}
+          configured={configured}
+          onClose={() => setControlsOpen(false)}
+        />
       )}
 
       {urlOpen && (
@@ -293,7 +313,7 @@ export function Composer({
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/png,image/jpeg,image/webp"
+              accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,audio/mpeg,audio/wav"
               className="hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0];
@@ -305,12 +325,29 @@ export function Composer({
               type="button"
               disabled={!canAttachMore || disabled}
               onClick={() => fileInputRef.current?.click()}
-              aria-label={`Attach image (PNG, JPEG, or WebP, up to ${formatBytes(maxUploadBytes)})`}
-              title={`Attach image (max ${formatBytes(maxUploadBytes)})`}
+              aria-label={`Attach media reference (image, video, or audio, up to ${formatBytes(maxUploadBytes)})`}
+              title="Attach image, video, or audio reference"
               className="inline-flex h-10 w-10 items-center justify-center text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Paperclip className="h-4 w-4" aria-hidden="true" />
             </button>
+            {onSettingsChange && (
+              <button
+                type="button"
+                aria-expanded={controlsOpen}
+                onClick={() => setControlsOpen((o) => !o)}
+                aria-label="Studio generation controls"
+                title="Model, aspect ratio, resolution, duration & review settings"
+                className={`relative inline-flex h-10 items-center justify-center gap-1 px-2 text-xs transition-colors hover:bg-[var(--bg-subtle)] ${
+                  activeSettingsCount > 0 ? "text-[var(--accent)] font-medium" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+                {activeSettingsCount > 0 && (
+                  <span className="font-mono-meta text-[10px]">{activeSettingsCount}</span>
+                )}
+              </button>
+            )}
             <button
               type="button"
               disabled={!canAttachMore || disabled}
@@ -351,10 +388,8 @@ export function Composer({
                     onClick={() => onIntentChange(item.id)}
                     title={
                       item.id === "auto"
-                        ? "Let the fal Agent decide between image and video"
-                        : item.id === "image"
-                          ? "Frame your brief as a still image request"
-                          : "Frame your brief as a short video request"
+                        ? "Let the fal Agent decide the best modality"
+                        : `Frame your brief as a ${item.label.toLowerCase()} request`
                     }
                     className={`min-h-[34px] px-2.5 text-xs font-medium transition-colors ${
                       active

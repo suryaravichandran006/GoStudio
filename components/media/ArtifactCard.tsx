@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Download, ExternalLink, Maximize2, RefreshCw, AlertCircle, Film, Image as ImageIcon, CornerDownRight } from "lucide-react";
+import { Download, ExternalLink, Maximize2, RefreshCw, AlertCircle, Film, Image as ImageIcon, CornerDownRight, Volume2, Box, Check } from "lucide-react";
 import type { ArtifactDTO } from "@/lib/shared/contracts";
 import { extensionForMime, sanitizeDisplayFilename } from "@/lib/shared/validation";
 
@@ -13,6 +13,7 @@ interface ArtifactCardProps {
   onOpen: (artifact: ArtifactDTO) => void;
   onRefine: (artifact: ArtifactDTO) => void;
   onRefresh: (artifactId: string) => Promise<void>;
+  onSelectFinal?: (artifact: ArtifactDTO) => void;
   disableRefine?: boolean;
 }
 
@@ -24,6 +25,7 @@ export function ArtifactCard({
   onOpen,
   onRefine,
   onRefresh,
+  onSelectFinal,
   disableRefine = false,
 }: ArtifactCardProps) {
   const [ratio, setRatio] = useState<number>();
@@ -106,6 +108,34 @@ export function ArtifactCard({
           >
             Your browser cannot play this video inline.
           </video>
+        ) : artifact.kind === "audio" ? (
+          <div className="flex w-full flex-col items-center gap-4 px-6 py-10">
+            <Volume2 className="h-7 w-7 text-[var(--accent)]" aria-hidden="true" />
+            <audio
+              src={primary.url}
+              controls
+              preload="metadata"
+              aria-label={altText}
+              onError={() => setMediaFailed(true)}
+              className="w-full max-w-md"
+            />
+          </div>
+        ) : artifact.kind === "3d" ? (
+          <div className="flex flex-col items-center gap-3 px-6 py-12 text-center">
+            <Box className="h-8 w-8 text-[var(--accent)]" aria-hidden="true" />
+            <p className="text-sm font-medium text-[var(--text-on-dark)]">3D Asset Ready</p>
+            <p className="font-mono-meta text-xs text-[#bdb7ac]">{primary.mimeType}</p>
+            <a
+              href={primary.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              download={downloadFilename}
+              className="inline-flex min-h-[38px] items-center gap-1.5 border border-[#45413b] px-3.5 py-1.5 text-xs font-medium text-[var(--text-on-dark)] transition-colors hover:border-[var(--text-on-dark)]"
+            >
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              Open / download model
+            </a>
+          </div>
         ) : (
           <div className="flex flex-col items-center gap-3 px-6 py-12 text-center">
             <p className="text-sm font-medium text-[var(--text-on-dark)]">Unsupported preview format</p>
@@ -138,15 +168,24 @@ export function ArtifactCard({
           <span className="inline-flex items-center gap-1.5 truncate">
             {artifact.kind === "video" ? (
               <Film className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+            ) : artifact.kind === "audio" ? (
+              <Volume2 className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+            ) : artifact.kind === "3d" ? (
+              <Box className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
             ) : (
               <ImageIcon className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
             )}
             <span className="truncate font-medium text-[var(--text-primary)]">
-              {artifact.title || (artifact.kind === "video" ? "Video plate" : artifact.kind === "image" ? "Image plate" : "File")}
+              {artifact.title || (artifact.kind === "video" ? "Video plate" : artifact.kind === "audio" ? "Audio track" : artifact.kind === "3d" ? "3D asset" : artifact.kind === "image" ? "Image plate" : "File")}
             </span>
             {primary?.mimeType && (
               <span className="font-mono-meta text-[11px] text-[var(--text-muted)]">
                 {primary.mimeType.split("/")[1]?.toUpperCase() ?? primary.mimeType}
+              </span>
+            )}
+            {artifact.isFinal && (
+              <span className="font-mono-meta bg-[var(--accent)] px-1.5 py-0.5 text-[10px] uppercase tracking-[0.06em] text-[var(--accent-fg)]">
+                Final
               </span>
             )}
             {isRefined && (
@@ -181,6 +220,22 @@ export function ArtifactCard({
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
               </a>
             </>
+          )}
+          {onSelectFinal && (
+            <button
+              type="button"
+              onClick={() => onSelectFinal(artifact)}
+              aria-pressed={Boolean(artifact.isFinal)}
+              title={artifact.isFinal ? "Marked as final deliverable" : "Select as final deliverable"}
+              className={`inline-flex h-9 items-center gap-1 border px-2.5 text-xs font-medium transition-colors ${
+                artifact.isFinal
+                  ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                  : "border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--text-primary)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <Check className="h-3.5 w-3.5" aria-hidden="true" />
+              {artifact.isFinal ? "Final" : "Select"}
+            </button>
           )}
           <button
             type="button"

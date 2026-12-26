@@ -3,10 +3,24 @@ import { z } from "zod";
 export const MAX_PROMPT_CHARS = 4_000;
 export const MAX_ATTACHMENTS = 2;
 export const DEFAULT_MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MiB
+export const DEFAULT_MAX_VIDEO_UPLOAD_BYTES = 20 * 1024 * 1024; // 20 MiB
 export const ALLOWED_IMAGE_MIME_TYPES = new Set([
   "image/png",
   "image/jpeg",
   "image/webp",
+]);
+export const ALLOWED_VIDEO_MIME_TYPES = new Set([
+  "video/mp4",
+  "video/webm",
+]);
+export const ALLOWED_AUDIO_MIME_TYPES = new Set([
+  "audio/mpeg",
+  "audio/wav",
+]);
+export const ALLOWED_UPLOAD_MIME_TYPES = new Set([
+  ...ALLOWED_IMAGE_MIME_TYPES,
+  ...ALLOWED_VIDEO_MIME_TYPES,
+  ...ALLOWED_AUDIO_MIME_TYPES,
 ]);
 
 export const uuidSchema = z.string().uuid();
@@ -22,7 +36,53 @@ export const patchConversationSchema = z.object({
   archived: z.boolean().optional(),
 }).strict();
 
-export const creativeIntentSchema = z.enum(["auto", "image", "video"]);
+export const creativeIntentSchema = z.enum(["auto", "image", "video", "audio", "3d"]);
+
+export const generationSettingsSchema = z.object({
+  model: z.string().trim().min(1).max(160).nullable().optional(),
+  aspectRatio: z.enum(["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9"]).nullable().optional(),
+  resolution: z.enum(["720p", "1080p", "2K", "4K"]).nullable().optional(),
+  duration: z.number().int().min(1).max(60).nullable().optional(),
+  generateAudio: z.boolean().nullable().optional(),
+  reviewBeforeGenerating: z.boolean().nullable().optional(),
+  skills: z.array(z.string().trim().min(1).max(64)).max(5).optional(),
+}).strict();
+
+export const registerAccountSchema = z.object({
+  email: z.string().trim().toLowerCase().email("Enter a valid email address.").max(180),
+  displayName: z.string().trim().min(1, "Enter your name.").max(60, "Name must be 60 characters or fewer."),
+  password: z.string().min(8, "Password must be at least 8 characters.").max(128),
+}).strict();
+
+export const loginAccountSchema = z.object({
+  email: z.string().trim().toLowerCase().email("Enter a valid email address.").max(180),
+  password: z.string().min(1, "Enter your password.").max(128),
+}).strict();
+
+export const selectFinalArtifactsSchema = z.object({
+  artifactIds: z.array(uuidSchema).min(1, "Select at least one plate.").max(12),
+  expectedSequenceNumber: z.number().int().min(0),
+}).strict();
+
+export const updatePlanSchema = z.object({
+  conversationId: uuidSchema,
+  expectedRevision: z.number().int().min(0),
+  title: z.string().trim().max(120).optional(),
+  steps: z.array(
+    z.object({
+      id: z.string().trim().min(1).max(100).optional(),
+      label: z.string().trim().min(1, "Step label cannot be empty.").max(160),
+      endpointId: z.string().trim().max(160).nullable().optional(),
+      modelPinned: z.boolean().default(false),
+      requiresApproval: z.boolean().default(false),
+    }).strict(),
+  ).min(1, "A plan needs at least one step.").max(20),
+}).strict();
+
+export const createShareCommentSchema = z.object({
+  authorName: z.string().trim().min(1, "Enter your name.").max(60),
+  body: z.string().trim().min(1, "Write a comment before posting.").max(1000),
+}).strict();
 
 export const createRecipeSchema = z.object({
   name: z.string().trim().min(1, "Give this recipe a short name.").max(60, "Name must be 60 characters or fewer."),
@@ -147,6 +207,7 @@ export const sendMessageSchema = z.object({
   commandId: uuidSchema,
   text: z.string().trim().max(MAX_PROMPT_CHARS, `Prompt must be ${MAX_PROMPT_CHARS} characters or fewer.`),
   attachments: z.array(sendMessageAttachmentSchema).max(MAX_ATTACHMENTS, `You can attach up to ${MAX_ATTACHMENTS} items.`).default([]),
+  settings: generationSettingsSchema.optional(),
 }).strict().superRefine((val, ctx) => {
   if (!val.text && val.attachments.length === 0) {
     ctx.addIssue({
@@ -234,6 +295,62 @@ export function detectImageMimeFromBytes(bytes: Uint8Array): "image/png" | "imag
 }
 
 /**
+ * Inspects file magic bytes for supported V2 multimodal attachments:
+ * PNG, JPEG, WebP, MP4 (ftyp), WebM (EBML), MP3 (ID3 / MPEG sync), and WAV (RIFF....WAVE).
+ */
+export function detectMediaMimeFromBytes(
+  bytes: Uint8Array,
+): "image/png" | "image/jpeg" | "image/webp" | "video/mp4" | "video/webm" | "audio/mpeg" | "audio/wav" | null {
+  const img = detectImageMimeFromBytes(bytes);
+  if (img) return img;
+  if (bytes.length < 12) return null;
+
+  // MP4 / ISO BMFF: bytes 4..7 == "ftyp"
+  if (
+    bytes[4] === 0x66 &&
+    bytes[5] === 0x74 &&
+    bytes[6] === 0x79 &&
+    bytes[7] === 0x70
+  ) {
+    return "video/mp4";
+  }
+
+  // WebM / Matroska EBML header: 1A 45 DF A3
+  if (
+    bytes[0] === 0x1a &&
+    bytes[1] === 0x45 &&
+    bytes[2] === 0xdf &&
+    bytes[3] === 0xa3
+  ) {
+    return "video/webm";
+  }
+
+  // WAV: RIFF....WAVE
+  if (
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x41 &&
+    bytes[10] === 0x56 &&
+    bytes[11] === 0x45
+  ) {
+    return "audio/wav";
+  }
+
+  // MP3: ID3 tag or MPEG Layer III frame sync (FF FB / FF F3 / FF F2)
+  if (
+    (bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) ||
+    (bytes[0] === 0xff && (bytes[1] === 0xfb || bytes[1] === 0xf3 || bytes[1] === 0xf2))
+  ) {
+    return "audio/mpeg";
+  }
+
+  return null;
+}
+
+/**
  * Strips path separators and control characters for safe display/download filenames.
  */
 export function sanitizeDisplayFilename(raw: string, fallback = "media"): string {
@@ -280,6 +397,14 @@ export function extensionForMime(mimeType: string): string {
       return "mp4";
     case "video/webm":
       return "webm";
+    case "audio/mpeg":
+      return "mp3";
+    case "audio/wav":
+      return "wav";
+    case "model/gltf-binary":
+      return "glb";
+    case "model/gltf+json":
+      return "gltf";
     default:
       return "bin";
   }

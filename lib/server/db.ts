@@ -180,6 +180,92 @@ const MIGRATIONS: Array<{ version: number; sql: string }> = [
         ON recipes(owner_session_id, updated_at DESC);
     `,
   },
+  {
+    version: 6,
+    sql: `
+      CREATE TABLE IF NOT EXISTS users (
+        id TEXT PRIMARY KEY,
+        email TEXT NOT NULL UNIQUE,
+        display_name TEXT NOT NULL,
+        password_hash TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      ALTER TABLE sessions ADD COLUMN user_id TEXT REFERENCES users(id) ON DELETE SET NULL;
+      ALTER TABLE conversations ADD COLUMN user_id TEXT REFERENCES users(id) ON DELETE SET NULL;
+      ALTER TABLE responses ADD COLUMN plans_json TEXT NOT NULL DEFAULT '[]';
+      ALTER TABLE responses ADD COLUMN final_artifact_ids_json TEXT NOT NULL DEFAULT '[]';
+
+      CREATE INDEX IF NOT EXISTS idx_conversations_user
+        ON conversations(user_id, updated_at DESC);
+
+      -- Rebuild recipes table to support expanded creative intents (auto, image, video, audio, 3d) and user_id
+      CREATE TABLE recipes_v6 (
+        local_id TEXT PRIMARY KEY,
+        owner_session_id TEXT NOT NULL,
+        user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+        name TEXT NOT NULL,
+        prompt TEXT NOT NULL,
+        intent TEXT NOT NULL DEFAULT 'auto' CHECK(intent IN ('auto', 'image', 'video', 'audio', '3d')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (owner_session_id) REFERENCES sessions(id) ON DELETE CASCADE
+      );
+      INSERT INTO recipes_v6 (local_id, owner_session_id, user_id, name, prompt, intent, created_at, updated_at)
+        SELECT local_id, owner_session_id, NULL, name, prompt, intent, created_at, updated_at FROM recipes;
+      DROP TABLE recipes;
+      ALTER TABLE recipes_v6 RENAME TO recipes;
+      CREATE INDEX IF NOT EXISTS idx_recipes_owner ON recipes(owner_session_id, updated_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_recipes_user ON recipes(user_id, updated_at DESC);
+
+      -- Rebuild artifacts table to allow audio and 3d artifact kinds alongside image/video/other
+      CREATE TABLE artifacts_v6 (
+        local_id TEXT PRIMARY KEY,
+        local_response_id TEXT NOT NULL,
+        conversation_id TEXT NOT NULL,
+        owner_session_id TEXT NOT NULL,
+        provider_artifact_id TEXT NOT NULL,
+        revision INTEGER,
+        kind TEXT NOT NULL CHECK(kind IN ('image', 'video', 'audio', '3d', 'other')),
+        title TEXT,
+        files_json TEXT NOT NULL DEFAULT '[]',
+        error TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(local_response_id, provider_artifact_id),
+        FOREIGN KEY (local_response_id) REFERENCES responses(local_id) ON DELETE CASCADE,
+        FOREIGN KEY (conversation_id) REFERENCES conversations(local_id) ON DELETE CASCADE,
+        FOREIGN KEY (owner_session_id) REFERENCES sessions(id) ON DELETE CASCADE
+      );
+      INSERT INTO artifacts_v6 SELECT * FROM artifacts;
+      DROP TABLE artifacts;
+      ALTER TABLE artifacts_v6 RENAME TO artifacts;
+      CREATE INDEX IF NOT EXISTS idx_artifacts_conversation ON artifacts(conversation_id, created_at ASC);
+
+      -- Revocable read-only share links & reviewer comments (team review lite)
+      CREATE TABLE IF NOT EXISTS conversation_shares (
+        token TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL UNIQUE,
+        owner_session_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        revoked_at TEXT,
+        FOREIGN KEY (conversation_id) REFERENCES conversations(local_id) ON DELETE CASCADE,
+        FOREIGN KEY (owner_session_id) REFERENCES sessions(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE IF NOT EXISTS share_comments (
+        id TEXT PRIMARY KEY,
+        share_token TEXT NOT NULL,
+        author_name TEXT NOT NULL,
+        body TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (share_token) REFERENCES conversation_shares(token) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_share_comments_token
+        ON share_comments(share_token, created_at ASC);
+    `,
+  },
 ];
 
 let cachedDb: DatabaseSync | null = null;

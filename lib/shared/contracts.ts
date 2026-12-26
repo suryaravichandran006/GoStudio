@@ -41,17 +41,113 @@ export interface ArtifactFileDTO {
   filename?: string;
 }
 
+export type ArtifactKind = "image" | "video" | "audio" | "3d" | "other";
+
 export interface ArtifactDTO {
   localId: string;
   localResponseId: string;
   providerArtifactId: string;
   revision?: number;
-  kind: "image" | "video" | "other";
+  kind: ArtifactKind;
   title?: string;
   primaryFile: ArtifactFileDTO | null;
   files: ArtifactFileDTO[];
   error?: string;
+  isFinal?: boolean;
   createdAt: string;
+}
+
+export interface PlanStepDTO {
+  id: string;
+  label: string;
+  detail?: string;
+  endpointId?: string | null;
+  modelPinned: boolean;
+  requiresApproval: boolean;
+}
+
+export interface PlanBlockDTO {
+  id: string;
+  revision: number;
+  title?: string;
+  steps: PlanStepDTO[];
+  fallbackText?: string;
+}
+
+export interface GenerationSettingsDTO {
+  model?: string | null;
+  aspectRatio?: "1:1" | "16:9" | "9:16" | "4:3" | "3:4" | "3:2" | "2:3" | "21:9" | null;
+  resolution?: "720p" | "1080p" | "2K" | "4K" | null;
+  duration?: number | null;
+  generateAudio?: boolean | null;
+  reviewBeforeGenerating?: boolean | null;
+  skills?: string[];
+}
+
+export interface AgentModelOptionDTO {
+  id: string;
+  label: string;
+  tag?: "recommended" | "experimental";
+}
+
+export interface AccountDTO {
+  id: string;
+  email: string;
+  displayName: string;
+  createdAt: string;
+}
+
+export interface GenerationSummaryDTO {
+  counts: { image: number; video: number; audio: number; model3d: number };
+  costsNanoUsd: { image: number; video: number; audio: number; model3d: number };
+  models: Array<{
+    endpointId: string;
+    modality: "image" | "video" | "audio" | "model3d" | null;
+    count: number;
+    costNanoUsd: number;
+    title: string | null;
+  }>;
+  totalCount: number;
+  totalCostNanoUsd: number;
+  pricedRequestCount: number;
+  unpricedRequestCount: number;
+}
+
+export interface ShareCommentDTO {
+  id: string;
+  authorName: string;
+  body: string;
+  createdAt: string;
+}
+
+export interface ShareLinkDTO {
+  token: string;
+  url: string;
+  createdAt: string;
+  commentCount: number;
+}
+
+export interface SharedConversationDTO {
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  messages: Array<{
+    id: string;
+    role: "user" | "assistant";
+    text: string;
+    localResponseId: string | null;
+    createdAt: string;
+  }>;
+  artifacts: Array<{
+    id: string;
+    localResponseId: string;
+    kind: ArtifactKind;
+    title?: string;
+    isFinal?: boolean;
+    primaryFile: ArtifactFileDTO | null;
+    createdAt: string;
+  }>;
+  comments: ShareCommentDTO[];
 }
 
 export interface PendingQuestionOption {
@@ -114,6 +210,8 @@ export interface ResponseSnapshotDTO {
   operations: OperationSummaryDTO[];
   pendingInputs: PendingInputDTO[];
   artifacts: ArtifactDTO[];
+  plans?: PlanBlockDTO[];
+  finalArtifactIds?: string[];
   error: NormalizedErrorDTO | null;
   partialErrors: string[];
   observationState: ObservationState;
@@ -159,7 +257,7 @@ export interface ConversationSummaryDTO {
   createdAt: string;
 }
 
-export type CreativeIntent = "auto" | "image" | "video";
+export type CreativeIntent = "auto" | "image" | "video" | "audio" | "3d";
 
 export interface RecipeDTO {
   localId: string;
@@ -194,10 +292,12 @@ export interface SessionStatusDTO {
   requiresAccessCode: boolean;
   accessGranted: boolean;
   videoStarterEnabled: boolean;
+  account: AccountDTO | null;
   limits: {
     maxPromptChars: number;
     maxAttachments: number;
     maxUploadBytes: number;
+    maxVideoUploadBytes: number;
     sessionDailyStartLimit: number;
     sessionStartsUsed: number;
     globalDailyStartLimit: number;

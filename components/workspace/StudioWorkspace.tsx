@@ -12,19 +12,24 @@ import {
   Bookmark,
   Check,
   ChevronDown,
+  Columns2,
   CornerDownRight,
+  Download,
   Image as ImageIcon,
   Link2,
   Menu,
   Plus,
+  Share2,
   X,
 } from "lucide-react";
 import type {
+  AccountDTO,
   AnswerInputPayload,
   ArtifactDTO,
   ConversationDetailDTO,
   ConversationSummaryDTO,
   CreativeIntent,
+  GenerationSettingsDTO,
   LibraryArtifactDTO,
   RecipeDTO,
   ResponseSnapshotDTO,
@@ -36,7 +41,7 @@ import {
   isTerminalStatus,
   STARTER_PROMPTS,
 } from "@/lib/shared/presentation";
-import { ALLOWED_IMAGE_MIME_TYPES, MAX_ATTACHMENTS } from "@/lib/shared/validation";
+import { ALLOWED_IMAGE_MIME_TYPES, ALLOWED_UPLOAD_MIME_TYPES, MAX_ATTACHMENTS } from "@/lib/shared/validation";
 import {
   answerResponseInput,
   cancelResponse,
@@ -53,21 +58,28 @@ import {
   recoverResponse,
   refreshArtifact,
   retrieveResponse,
+  runPlan,
+  selectFinalArtifacts,
   sendMessage,
   updateConversation,
+  updatePlan,
   updateRecipe,
   uploadReferenceImage,
 } from "@/lib/client/api";
 import { BrandMark } from "@/components/primitives/BrandMark";
 import { HistorySidebar, type WorkspaceView } from "@/components/workspace/HistorySidebar";
 import { AccessGateModal } from "@/components/workspace/AccessGateModal";
+import { AccountModal } from "@/components/workspace/AccountModal";
+import { ShareModal } from "@/components/workspace/ShareModal";
 import { LibraryView } from "@/components/workspace/LibraryView";
 import { RecipesView } from "@/components/workspace/RecipesView";
 import { Composer, type DraftAttachment } from "@/components/composer/Composer";
 import { ArtifactCard } from "@/components/media/ArtifactCard";
 import { ArtifactModal } from "@/components/media/ArtifactModal";
+import { CompareModal } from "@/components/media/CompareModal";
 import { ActivityIndicator } from "@/components/conversation/ActivityIndicator";
 import { PendingInputCard } from "@/components/conversation/PendingInputCard";
+import { PlanCard } from "@/components/conversation/PlanCard";
 
 interface StudioWorkspaceProps {
   initialConversationId?: string | null;
@@ -97,6 +109,7 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
 
   const [draft, setDraft] = useState("");
   const [intent, setIntent] = useState<CreativeIntent>("auto");
+  const [generationSettings, setGenerationSettings] = useState<GenerationSettingsDTO>({});
   const [attachments, setAttachments] = useState<DraftAttachment[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [busyAction, setBusyAction] = useState(false);
@@ -105,6 +118,9 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
   useEffect(() => { if (!bannerError) setRequestDetail(null); }, [bannerError]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [lightboxArtifact, setLightboxArtifact] = useState<ArtifactDTO | null>(null);
+  const [comparePair, setComparePair] = useState<[ArtifactDTO, ArtifactDTO] | null>(null);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
 
   const activeIdRef = useRef<string | null>(initialConversationId);
@@ -568,18 +584,21 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
         setBannerError(`You can attach up to ${MAX_ATTACHMENTS} items per brief.`);
         return;
       }
-      const maxBytes = session?.limits.maxUploadBytes ?? 10 * 1024 * 1024;
-      if (!ALLOWED_IMAGE_MIME_TYPES.has(file.type)) {
-        setBannerError("Only PNG, JPEG, and WebP images are supported right now.");
+      const isImage = ALLOWED_IMAGE_MIME_TYPES.has(file.type);
+      const maxBytes = isImage
+        ? (session?.limits.maxUploadBytes ?? 10 * 1024 * 1024)
+        : (session?.limits.maxVideoUploadBytes ?? 20 * 1024 * 1024);
+      if (!ALLOWED_UPLOAD_MIME_TYPES.has(file.type)) {
+        setBannerError("Supported formats: PNG, JPEG, WebP images; MP4, WebM video; MP3, WAV audio.");
         return;
       }
       if (file.size > maxBytes) {
-        setBannerError(`Images must be ${Math.floor(maxBytes / (1024 * 1024))} MB or smaller.`);
+        setBannerError(`${isImage ? "Images" : "Video and audio files"} must be ${Math.floor(maxBytes / (1024 * 1024))} MB or smaller.`);
         return;
       }
 
       const clientId = crypto.randomUUID();
-      const objectUrl = URL.createObjectURL(file);
+      const objectUrl = isImage ? URL.createObjectURL(file) : undefined;
       setAttachments((prev) => [
         ...prev,
         {
@@ -589,7 +608,7 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
           status: "uploading",
           sizeBytes: file.size,
           previewUrl: objectUrl,
-          isObjectUrl: true,
+          isObjectUrl: Boolean(objectUrl),
         },
       ]);
 
@@ -609,7 +628,7 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
         );
       }
     },
-    [session?.limits.maxUploadBytes],
+    [session?.limits.maxUploadBytes, session?.limits.maxVideoUploadBytes],
   );
 
   const handleAttachUrl = useCallback((url: string) => {
@@ -738,7 +757,13 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
         window.history.replaceState(null, "", `/chat/${targetConversationId}`);
       }
 
-      const fingerprint = JSON.stringify({ conversationId: targetConversationId, text: trimmed, attachments: payloadAttachments });
+      const hasSettings = Object.values(generationSettings).some((v) => v !== null && v !== undefined && (!Array.isArray(v) || v.length > 0));
+      const fingerprint = JSON.stringify({
+        conversationId: targetConversationId,
+        text: trimmed,
+        attachments: payloadAttachments,
+        settings: hasSettings ? generationSettings : null,
+      });
       if (!pendingCommandIdRef.current || pendingCommandIdRef.current.fingerprint !== fingerprint) {
         pendingCommandIdRef.current = { fingerprint, commandId: crypto.randomUUID() };
       }
@@ -748,6 +773,7 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
         commandId,
         text: trimmed,
         attachments: payloadAttachments,
+        ...(hasSettings ? { settings: generationSettings } : {}),
       });
 
       const detail = await fetchConversation(res.conversationId).catch(() => null);
@@ -793,6 +819,7 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
     attachments,
     clearDraftAttachments,
     draft,
+    generationSettings,
     intent,
     refreshHistory,
     refreshSession,
@@ -1014,7 +1041,7 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
 
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-[var(--bg-workspace)] text-[var(--text-primary)]">
-      <div className="contents" inert={Boolean(lightboxArtifact || showAccessGate || saveRecipeOpen)}>
+      <div className="contents" inert={Boolean(lightboxArtifact || comparePair || accountOpen || shareOpen || showAccessGate || saveRecipeOpen)}>
       <HistorySidebar
         conversations={conversations}
         activeId={activeId}
@@ -1028,6 +1055,7 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
         onSelectConversation={handleSelectConversation}
         onRenameConversation={handleRenameConversation}
         onArchiveConversation={handleArchiveConversation}
+        onOpenAccount={() => setAccountOpen(true)}
       />
 
       <main inert={mobileMenuOpen} className="flex min-w-0 flex-1 flex-col">
@@ -1049,6 +1077,29 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
+            {activeView === "studio" && activeConversation && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShareOpen(true)}
+                  aria-label="Share conversation for review"
+                  title="Share read-only review link"
+                  className="inline-flex h-9 items-center gap-1.5 border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--text-primary)] hover:text-[var(--text-primary)]"
+                >
+                  <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Share</span>
+                </button>
+                <a
+                  href={`/api/conversations/${activeConversation.localId}/export`}
+                  download
+                  aria-label="Export conversation manifest as JSON"
+                  title="Export JSON manifest"
+                  className="inline-flex h-9 w-9 items-center justify-center border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:border-[var(--text-primary)] hover:text-[var(--text-primary)]"
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                </a>
+              </>
+            )}
             {activeView === "studio" && recipes.length > 0 && timeline.length === 0 && (
               <button
                 type="button"
@@ -1104,7 +1155,10 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
             <LibraryView
               artifacts={libraryArtifacts}
               loading={loadingLibrary}
+              error={libraryError ? "Couldn’t load your generated works." : null}
+              onRetry={() => void refreshLibrary()}
               onOpenArtifact={(art) => setLightboxArtifact(art)}
+              onCompareArtifacts={(left, right) => setComparePair([left, right])}
               onOpenConversation={(convId) => void handleSelectConversation(convId)}
               onBackToStudio={() => setActiveView("studio")}
             />
@@ -1323,25 +1377,104 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
                           />
                         ))}
 
+                        {r.plans?.map((plan) => (
+                          <PlanCard
+                            key={`${plan.id}-${plan.revision}`}
+                            plan={plan}
+                            disabled={busyAction || !session?.configured}
+                            onSave={async (planId, payload) => {
+                              const updated = await updatePlan(planId, {
+                                conversationId: r.conversationId,
+                                expectedRevision: payload.expectedRevision,
+                                title: payload.title,
+                                steps: payload.steps.map((s) => ({
+                                  id: s.id,
+                                  label: s.label,
+                                  endpointId: s.endpointId ?? null,
+                                  modelPinned: s.modelPinned,
+                                  requiresApproval: s.requiresApproval,
+                                })),
+                              });
+                              setActiveConversation((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      responses: prev.responses.map((resp) =>
+                                        resp.localId === r.localId
+                                          ? {
+                                              ...resp,
+                                              plans: (resp.plans ?? []).map((p) => (p.id === planId ? updated : p)),
+                                            }
+                                          : resp,
+                                      ),
+                                    }
+                                  : prev,
+                              );
+                              setNotice("Plan updated");
+                            }}
+                            onRun={async (planId, expectedRevision) => {
+                              const nextResp = await runPlan(planId, {
+                                conversationId: r.conversationId,
+                                expectedRevision,
+                              });
+                              mergeSnapshotIntoConversation(nextResp);
+                              if (nextResp.providerResponseId && isActiveStatus(nextResp.status)) {
+                                startObserving(nextResp.localId, nextResp.conversationId);
+                              }
+                            }}
+                          />
+                        ))}
+
                         {r.artifacts.length > 0 && (
-                          <div
-                            className={`grid justify-items-start gap-4 ${
-                              r.artifacts.length === 1 ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2"
-                            }`}
-                          >
-                            {r.artifacts.map((art) => (
-                              <ArtifactCard
-                                key={`${art.localId}-${art.revision ?? 1}`}
-                                artifact={art}
-                                frameIndex={artifactPlateIndex.get(art.localId)}
-                                isRefined={item.isRefinementResponse}
-                                promptHint={item.promptHint}
-                                disableRefine={activeInThread}
-                                onOpen={setLightboxArtifact}
-                                onRefine={handleRefine}
-                                onRefresh={handleRefreshArtifact}
-                              />
-                            ))}
+                          <div className="space-y-3">
+                            {r.artifacts.length >= 2 && (
+                              <div className="flex justify-end">
+                                <button
+                                  type="button"
+                                  onClick={() => setComparePair([r.artifacts[0]!, r.artifacts[1]!])}
+                                  className="inline-flex min-h-[34px] items-center gap-1.5 border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                                >
+                                  <Columns2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                  Compare plates
+                                </button>
+                              </div>
+                            )}
+                            <div
+                              className={`grid justify-items-start gap-4 ${
+                                r.artifacts.length === 1 ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2"
+                              }`}
+                            >
+                              {r.artifacts.map((art) => (
+                                <ArtifactCard
+                                  key={`${art.localId}-${art.revision ?? 1}`}
+                                  artifact={art}
+                                  frameIndex={artifactPlateIndex.get(art.localId)}
+                                  isRefined={item.isRefinementResponse}
+                                  promptHint={item.promptHint}
+                                  disableRefine={activeInThread}
+                                  onOpen={setLightboxArtifact}
+                                  onRefine={handleRefine}
+                                  onRefresh={handleRefreshArtifact}
+                                  onSelectFinal={
+                                    r.providerResponseId
+                                      ? (selectedArt) => {
+                                          void selectFinalArtifacts(r.localId, {
+                                            artifactIds: [selectedArt.localId],
+                                            expectedSequenceNumber: r.sequence,
+                                          })
+                                            .then((updated) => {
+                                              mergeSnapshotIntoConversation(updated);
+                                              setNotice("Selected final deliverable");
+                                            })
+                                            .catch((err) => {
+                                              setBannerError(err instanceof Error ? err.message : "Could not mark final plate.");
+                                            });
+                                        }
+                                      : undefined
+                                  }
+                                />
+                              ))}
+                            </div>
                           </div>
                         )}
 
@@ -1452,6 +1585,9 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
                 onChange={setDraft}
                 intent={intent}
                 onIntentChange={setIntent}
+                settings={generationSettings}
+                onSettingsChange={setGenerationSettings}
+                configured={Boolean(session?.configured)}
                 attachments={attachments}
                 onAttachFile={handleAttachFile}
                 onAttachUrl={handleAttachUrl}
@@ -1484,6 +1620,41 @@ export function StudioWorkspace({ initialConversationId = null }: StudioWorkspac
           ? () => void handleSelectConversation(String(lightboxArtifact.conversationId)) : undefined}
         disableRefine={activeInThread}
       />
+
+      <CompareModal
+        left={comparePair?.[0] ?? null}
+        right={comparePair?.[1] ?? null}
+        onClose={() => setComparePair(null)}
+      />
+
+      {accountOpen && (
+        <AccountModal
+          account={session?.account ?? null}
+          onClose={() => setAccountOpen(false)}
+          onAccountChange={(nextAccount: AccountDTO | null) => {
+            setSession((prev) => (prev ? { ...prev, account: nextAccount } : prev));
+            void refreshHistory();
+            void refreshRecipesList();
+            if (activeView === "library") void refreshLibrary();
+            setNotice(nextAccount ? `Signed in as ${nextAccount.displayName}` : "Signed out");
+          }}
+          onDataDeleted={() => {
+            setConversations([]);
+            setRecipes([]);
+            setLibraryArtifacts([]);
+            resetConversation();
+            setNotice("Local studio data deleted");
+          }}
+        />
+      )}
+
+      {shareOpen && activeConversation && (
+        <ShareModal
+          conversationId={activeConversation.localId}
+          conversationTitle={activeConversation.title}
+          onClose={() => setShareOpen(false)}
+        />
+      )}
 
       {showAccessGate && <AccessGateModal onUnlock={handleUnlock} />}
 

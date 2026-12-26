@@ -2,6 +2,7 @@ import { readJson, limitRequests } from "@/lib/server/request";
 import { NextRequest, NextResponse } from "next/server";
 import type { SessionStatusDTO } from "@/lib/shared/contracts";
 import { MAX_ATTACHMENTS, MAX_PROMPT_CHARS, sessionRequestSchema } from "@/lib/shared/validation";
+import { getAccountForSession } from "@/lib/server/accounts";
 import { getServerEnv, isFalConfigured } from "@/lib/server/env";
 import { AppError, toApiErrorResponse } from "@/lib/server/errors";
 import { getQuotaUsage } from "@/lib/server/quota";
@@ -26,10 +27,12 @@ function buildStatus(sessionId: string, accessGranted: boolean): SessionStatusDT
     requiresAccessCode: isFalConfigured() && Boolean(env.demoAccessCode),
     accessGranted: env.demoAccessCode ? accessGranted : true,
     videoStarterEnabled: env.videoStarterEnabled,
+    account: getAccountForSession(sessionId),
     limits: {
       maxPromptChars: MAX_PROMPT_CHARS,
       maxAttachments: MAX_ATTACHMENTS,
       maxUploadBytes: env.uploadMaxBytes,
+      maxVideoUploadBytes: env.uploadMaxVideoBytes,
       sessionDailyStartLimit: usage.sessionDailyStartLimit,
       sessionStartsUsed: usage.sessionStartsUsed,
       globalDailyStartLimit: usage.globalDailyStartLimit,
@@ -49,10 +52,12 @@ export async function GET(req: NextRequest) {
         requiresAccessCode: isFalConfigured() && Boolean(env.demoAccessCode),
         accessGranted: !env.demoAccessCode,
         videoStarterEnabled: env.videoStarterEnabled,
+        account: null,
         limits: {
           maxPromptChars: MAX_PROMPT_CHARS,
           maxAttachments: MAX_ATTACHMENTS,
           maxUploadBytes: env.uploadMaxBytes,
+          maxVideoUploadBytes: env.uploadMaxVideoBytes,
           sessionDailyStartLimit: env.sessionDailyStartLimit,
           sessionStartsUsed: 0,
           globalDailyStartLimit: env.globalDailyStartLimit,

@@ -1,5 +1,5 @@
 import "server-only";
-import { DEFAULT_MAX_UPLOAD_BYTES } from "@/lib/shared/validation";
+import { DEFAULT_MAX_UPLOAD_BYTES, DEFAULT_MAX_VIDEO_UPLOAD_BYTES } from "@/lib/shared/validation";
 
 export interface ServerEnv {
   falKey: string | null;
@@ -10,6 +10,7 @@ export interface ServerEnv {
   sessionDailyStartLimit: number;
   globalDailyStartLimit: number;
   uploadMaxBytes: number;
+  uploadMaxVideoBytes: number;
   videoStarterEnabled: boolean;
   isProduction: boolean;
 }
@@ -36,6 +37,7 @@ export function getServerEnv(): ServerEnv {
     sessionDailyStartLimit: parsePositiveInt(process.env.SESSION_DAILY_START_LIMIT, 5, 1, 500),
     globalDailyStartLimit: parsePositiveInt(process.env.GLOBAL_DAILY_START_LIMIT, 15, 1, 5000),
     uploadMaxBytes: parsePositiveInt(process.env.UPLOAD_MAX_BYTES, DEFAULT_MAX_UPLOAD_BYTES, 1024, 50 * 1024 * 1024),
+    uploadMaxVideoBytes: parsePositiveInt(process.env.UPLOAD_MAX_VIDEO_BYTES, DEFAULT_MAX_VIDEO_UPLOAD_BYTES, 1024, 100 * 1024 * 1024),
     videoStarterEnabled: process.env.NEXT_PUBLIC_ENABLE_VIDEO_STARTER === "true",
     isProduction: process.env.NODE_ENV === "production",
   };

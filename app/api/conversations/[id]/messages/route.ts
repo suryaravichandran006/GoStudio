@@ -35,6 +35,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       commandId: parsed.data.commandId,
       text: parsed.data.text,
       attachments: parsed.data.attachments,
+      settings: parsed.data.settings,
     });
 
     return NextResponse.json(result, { status: result.replayed ? 200 : 201 });

@@ -33,6 +33,12 @@
 5. **Security boundary:** Server-only `FAL_KEY`, opaque HttpOnly session cookies, same-origin CSRF checks, `DEMO_ACCESS_CODE` gate, bounded request bodies, rate limits, magic-byte MIME inspection, SSRF-hardened URL validation, and sanitized error redaction.
 6. **Current blocker:** fal account returns HTTP 403; $0 spent, zero fake outputs in production.
 
+## Version 2 Implementation Notes
+- **Multimodal attachments (`input_file`):** Extended magic-byte detection to MP4 (`ftyp`), WebM (EBML), MP3 (`ID3`/frame sync), and WAV (`RIFF....WAVE`) while preserving strict `sharp` decoding for still images.
+- **Generation settings & models:** Wired directly to `AgentRequest.model` (`agent.models.listAgentModels()`) and `AgentRequest.fal.generation_settings_overrides` inside a collapsible Studio Controls popover so the main brief desk remains calm and uncluttered.
+- **Editable plans & final selections:** Normalized `fal.block` (`kind: "plan"`) into `PlanCard` (`agent.plans.update` / `agent.plans.run`) and hooked `ArtifactCard` + `CompareModal` to `agent.responses.selectFinalArtifacts`.
+- **Optional accounts & team review links:** Kept zero-friction anonymous cookies as the default for evaluators, while layering scrypt-hashed local accounts (adopting anonymous history on signup/login + cross-device sync + local deletion) and revocable 128-bit read-only `/share/[token]` review links with comments.
+
 ## Phase IV review
 
 - **Keep the original image.** Use decoded dimensions to size inline media within the column and viewport. Reserve separate scrolling space for the composer. Observe both the thread and viewport so a late image load keeps actions visible for someone already at the end.

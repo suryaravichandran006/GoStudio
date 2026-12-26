@@ -14,6 +14,7 @@ import type {
   ObservationState,
   OperationSummaryDTO,
   PendingInputDTO,
+  PlanBlockDTO,
   RecipeDTO,
   ResponsePhase,
   ResponseSnapshotDTO,
@@ -49,6 +50,8 @@ export interface ResponseRow {
   partial_errors_json: string;
   observation_state: string;
   has_pending_submission: number;
+  plans_json?: string;
+  final_artifact_ids_json?: string;
   started_at: string;
   updated_at: string;
   completed_at: string | null;
@@ -77,7 +80,7 @@ export interface ArtifactRow {
   owner_session_id: string;
   provider_artifact_id: string;
   revision: number | null;
-  kind: "image" | "video" | "other";
+  kind: "image" | "video" | "audio" | "3d" | "other";
   title: string | null;
   files_json: string;
   error: string | null;
@@ -127,6 +130,11 @@ export function mapResponseRow(row: ResponseRow, artifacts: ArtifactDTO[]): Resp
   const observationState = row.observation_state as ObservationState;
   const hasPendingSubmission = row.has_pending_submission === 1;
   const active = isActiveStatus(status);
+  const finalArtifactIds = safeJsonParse<string[]>(row.final_artifact_ids_json, []);
+  const finalSet = new Set(finalArtifactIds);
+  const decoratedArtifacts = finalSet.size > 0
+    ? artifacts.map((a) => (finalSet.has(a.localId) ? { ...a, isFinal: true } : a))
+    : artifacts;
   return {
     localId: row.local_id,
     conversationId: row.conversation_id,
@@ -138,7 +146,9 @@ export function mapResponseRow(row: ResponseRow, artifacts: ArtifactDTO[]): Resp
     outputText: row.output_text,
     operations: safeJsonParse<OperationSummaryDTO[]>(row.operations_json, []),
     pendingInputs: safeJsonParse<PendingInputDTO[]>(row.pending_inputs_json, []),
-    artifacts,
+    artifacts: decoratedArtifacts,
+    plans: safeJsonParse<PlanBlockDTO[]>(row.plans_json, []),
+    finalArtifactIds,
     error: safeJsonParse<NormalizedErrorDTO | null>(row.error_json, null),
     partialErrors: safeJsonParse<string[]>(row.partial_errors_json, []),
     observationState,
@@ -151,14 +161,23 @@ export function mapResponseRow(row: ResponseRow, artifacts: ArtifactDTO[]): Resp
   };
 }
 
+function getSessionUserId(sessionId: string): string | null {
+  const db = getDb();
+  const row = db.prepare("SELECT user_id FROM sessions WHERE id = ?").get(sessionId) as
+    | { user_id: string | null }
+    | undefined;
+  return row?.user_id ?? null;
+}
+
 export function createConversation(ownerSessionId: string, title = "New conversation"): ConversationRow {
   const db = getDb();
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
+  const userId = getSessionUserId(ownerSessionId);
   db.prepare(
-    `INSERT INTO conversations (local_id, owner_session_id, provider_conversation_id, title, archived_at, created_at, updated_at)
-     VALUES (?, ?, NULL, ?, NULL, ?, ?)`,
-  ).run(id, ownerSessionId, title, now, now);
+    `INSERT INTO conversations (local_id, owner_session_id, user_id, provider_conversation_id, title, archived_at, created_at, updated_at)
+     VALUES (?, ?, ?, NULL, ?, NULL, ?, ?)`,
+  ).run(id, ownerSessionId, userId, title, now, now);
 
   return {
     local_id: id,
@@ -173,13 +192,22 @@ export function createConversation(ownerSessionId: string, title = "New conversa
 
 export function getOwnedConversationRow(ownerSessionId: string, conversationId: string): ConversationRow {
   const db = getDb();
-  const row = db
-    .prepare(
-      `SELECT local_id, owner_session_id, provider_conversation_id, title, archived_at, created_at, updated_at
-       FROM conversations
-       WHERE local_id = ? AND owner_session_id = ? AND archived_at IS NULL`,
-    )
-    .get(conversationId, ownerSessionId) as ConversationRow | undefined;
+  const userId = getSessionUserId(ownerSessionId);
+  const row = (userId
+    ? db
+        .prepare(
+          `SELECT local_id, owner_session_id, provider_conversation_id, title, archived_at, created_at, updated_at
+           FROM conversations
+           WHERE local_id = ? AND (owner_session_id = ? OR user_id = ?) AND archived_at IS NULL`,
+        )
+        .get(conversationId, ownerSessionId, userId)
+    : db
+        .prepare(
+          `SELECT local_id, owner_session_id, provider_conversation_id, title, archived_at, created_at, updated_at
+           FROM conversations
+           WHERE local_id = ? AND owner_session_id = ? AND archived_at IS NULL`,
+        )
+        .get(conversationId, ownerSessionId)) as ConversationRow | undefined;
 
   if (!row) {
     throw new AppError({
@@ -193,9 +221,8 @@ export function getOwnedConversationRow(ownerSessionId: string, conversationId: 
 
 export function listOwnedConversations(ownerSessionId: string, limit = 50): ConversationSummaryDTO[] {
   const db = getDb();
-  const rows = db
-    .prepare(
-      `SELECT c.local_id, c.title, c.created_at, c.updated_at,
+  const userId = getSessionUserId(ownerSessionId);
+  const query = `SELECT c.local_id, c.title, c.created_at, c.updated_at,
               (SELECT r.status FROM responses r
                WHERE r.conversation_id = c.local_id
                  AND r.status IN ('starting','queued','in_progress','waiting_for_input','cancelling')
@@ -206,11 +233,12 @@ export function listOwnedConversations(ownerSessionId: string, limit = 50): Conv
                WHERE a.conversation_id = c.local_id AND a.kind IN ('image','video') AND EXISTS (SELECT 1 FROM json_each(a.files_json) WHERE json_extract(value, '$.mimeType') LIKE 'image/%')
                ORDER BY a.created_at DESC, a.rowid DESC LIMIT 1) AS latest_image_files
        FROM conversations c
-       WHERE c.owner_session_id = ? AND c.archived_at IS NULL
+       WHERE ${userId ? "(c.owner_session_id = ? OR c.user_id = ?)" : "c.owner_session_id = ?"} AND c.archived_at IS NULL
        ORDER BY c.updated_at DESC
-       LIMIT ?`,
-    )
-    .all(ownerSessionId, Math.min(Math.max(limit, 1), 100)) as Array<{
+       LIMIT ?`;
+  const rows = (userId
+    ? db.prepare(query).all(ownerSessionId, userId, Math.min(Math.max(limit, 1), 100))
+    : db.prepare(query).all(ownerSessionId, Math.min(Math.max(limit, 1), 100))) as Array<{
     local_id: string;
     title: string;
     created_at: string;
@@ -275,13 +303,18 @@ export function getOwnedConversationDetail(ownerSessionId: string, conversationI
   const respRows = db
     .prepare(
       `SELECT local_id, conversation_id, provider_response_id, provider_conversation_id, status, phase,
-              sequence, output_text, operations_json, pending_inputs_json, error_json, partial_errors_json,
-              observation_state, has_pending_submission, started_at, updated_at, completed_at
+              sequence, output_text, operations_json, pending_inputs_json, plans_json, final_artifact_ids_json,
+              error_json, partial_errors_json, observation_state, has_pending_submission,
+              started_at, updated_at, completed_at
        FROM responses WHERE conversation_id = ? ORDER BY started_at ASC, rowid ASC`,
     )
     .all(conversationId) as unknown as ResponseRow[];
 
   const responses = respRows.map((r) => mapResponseRow(r, artifactsByResponse.get(r.local_id) ?? []));
+  const finalIdsAll = new Set(responses.flatMap((r) => r.finalArtifactIds ?? []));
+  const decoratedAllArtifacts = finalIdsAll.size > 0
+    ? allArtifacts.map((a) => (finalIdsAll.has(a.localId) ? { ...a, isFinal: true } : a))
+    : allArtifacts;
   const activeResponse = [...responses].reverse().find((r) => isActiveStatus(r.status));
 
   const messages: MessageDTO[] = msgRows.map((m) => ({
@@ -300,7 +333,7 @@ export function getOwnedConversationDetail(ownerSessionId: string, conversationI
     providerConversationLinked: Boolean(conv.provider_conversation_id),
     messages,
     responses,
-    artifacts: allArtifacts,
+    artifacts: decoratedAllArtifacts,
     activeResponseId: activeResponse?.localId ?? null,
     createdAt: conv.created_at,
     updatedAt: conv.updated_at,
@@ -312,16 +345,30 @@ export function getOwnedResponseRow(
   responseId: string,
 ): { response: ResponseRow; conversation: ConversationRow } {
   const db = getDb();
-  const resp = db
-    .prepare(
-      `SELECT r.local_id, r.conversation_id, r.provider_response_id, r.provider_conversation_id, r.status, r.phase,
-              r.sequence, r.output_text, r.operations_json, r.pending_inputs_json, r.error_json, r.partial_errors_json,
-              r.observation_state, r.has_pending_submission, r.started_at, r.updated_at, r.completed_at
-       FROM responses r
-       JOIN conversations c ON c.local_id = r.conversation_id
-       WHERE r.local_id = ? AND c.owner_session_id = ?`,
-    )
-    .get(responseId, ownerSessionId) as ResponseRow | undefined;
+  const userId = getSessionUserId(ownerSessionId);
+  const resp = (userId
+    ? db
+        .prepare(
+          `SELECT r.local_id, r.conversation_id, r.provider_response_id, r.provider_conversation_id, r.status, r.phase,
+                  r.sequence, r.output_text, r.operations_json, r.pending_inputs_json, r.plans_json, r.final_artifact_ids_json,
+                  r.error_json, r.partial_errors_json, r.observation_state, r.has_pending_submission,
+                  r.started_at, r.updated_at, r.completed_at
+           FROM responses r
+           JOIN conversations c ON c.local_id = r.conversation_id
+           WHERE r.local_id = ? AND (c.owner_session_id = ? OR c.user_id = ?)`,
+        )
+        .get(responseId, ownerSessionId, userId)
+    : db
+        .prepare(
+          `SELECT r.local_id, r.conversation_id, r.provider_response_id, r.provider_conversation_id, r.status, r.phase,
+                  r.sequence, r.output_text, r.operations_json, r.pending_inputs_json, r.plans_json, r.final_artifact_ids_json,
+                  r.error_json, r.partial_errors_json, r.observation_state, r.has_pending_submission,
+                  r.started_at, r.updated_at, r.completed_at
+           FROM responses r
+           JOIN conversations c ON c.local_id = r.conversation_id
+           WHERE r.local_id = ? AND c.owner_session_id = ?`,
+        )
+        .get(responseId, ownerSessionId)) as ResponseRow | undefined;
 
   if (!resp) {
     throw new AppError({
@@ -340,8 +387,9 @@ export function getResponseSnapshotDto(responseId: string): ResponseSnapshotDTO 
   const row = db
     .prepare(
       `SELECT local_id, conversation_id, provider_response_id, provider_conversation_id, status, phase,
-              sequence, output_text, operations_json, pending_inputs_json, error_json, partial_errors_json,
-              observation_state, has_pending_submission, started_at, updated_at, completed_at
+              sequence, output_text, operations_json, pending_inputs_json, plans_json, final_artifact_ids_json,
+              error_json, partial_errors_json, observation_state, has_pending_submission,
+              started_at, updated_at, completed_at
        FROM responses WHERE local_id = ?`,
     )
     .get(responseId) as ResponseRow | undefined;
@@ -493,6 +541,8 @@ function saveSnapshot(ownerSessionId: string, snapshot: ResponseSnapshotDTO): Re
          output_text = ?,
          operations_json = ?,
          pending_inputs_json = ?,
+         plans_json = ?,
+         final_artifact_ids_json = ?,
          error_json = ?,
          partial_errors_json = ?,
          observation_state = ?,
@@ -509,6 +559,8 @@ function saveSnapshot(ownerSessionId: string, snapshot: ResponseSnapshotDTO): Re
     snapshot.outputText,
     JSON.stringify(snapshot.operations),
     JSON.stringify(snapshot.pendingInputs),
+    JSON.stringify(snapshot.plans ?? []),
+    JSON.stringify(snapshot.finalArtifactIds ?? []),
     snapshot.error ? JSON.stringify(snapshot.error) : null,
     JSON.stringify(snapshot.partialErrors),
     snapshot.observationState,
@@ -699,15 +751,15 @@ function mapRecipeRow(row: RecipeRow): RecipeDTO {
 
 export function listOwnedRecipes(ownerSessionId: string): RecipeDTO[] {
   const db = getDb();
-  const rows = db
-    .prepare(
-      `SELECT local_id, owner_session_id, name, prompt, intent, created_at, updated_at
+  const userId = getSessionUserId(ownerSessionId);
+  const query = `SELECT local_id, owner_session_id, name, prompt, intent, created_at, updated_at
        FROM recipes
-       WHERE owner_session_id = ?
+       WHERE ${userId ? "(owner_session_id = ? OR user_id = ?)" : "owner_session_id = ?"}
        ORDER BY updated_at DESC, rowid DESC
-       LIMIT ?`,
-    )
-    .all(ownerSessionId, MAX_RECIPES_PER_SESSION) as unknown as RecipeRow[];
+       LIMIT ?`;
+  const rows = (userId
+    ? db.prepare(query).all(ownerSessionId, userId, MAX_RECIPES_PER_SESSION)
+    : db.prepare(query).all(ownerSessionId, MAX_RECIPES_PER_SESSION)) as unknown as RecipeRow[];
   return rows.map(mapRecipeRow);
 }
 
@@ -716,9 +768,10 @@ export function createOwnedRecipe(
   input: { name: string; prompt: string; intent: CreativeIntent },
 ): RecipeDTO {
   const db = getDb();
-  const countRow = db
-    .prepare("SELECT COUNT(*) AS cnt FROM recipes WHERE owner_session_id = ?")
-    .get(ownerSessionId) as { cnt: number };
+  const userId = getSessionUserId(ownerSessionId);
+  const countRow = (userId
+    ? db.prepare("SELECT COUNT(*) AS cnt FROM recipes WHERE owner_session_id = ? OR user_id = ?").get(ownerSessionId, userId)
+    : db.prepare("SELECT COUNT(*) AS cnt FROM recipes WHERE owner_session_id = ?").get(ownerSessionId)) as { cnt: number };
   if (Number(countRow.cnt) >= MAX_RECIPES_PER_SESSION) {
     throw new AppError({
       status: 422,
@@ -729,9 +782,9 @@ export function createOwnedRecipe(
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   db.prepare(
-    `INSERT INTO recipes (local_id, owner_session_id, name, prompt, intent, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  ).run(id, ownerSessionId, input.name, input.prompt, input.intent, now, now);
+    `INSERT INTO recipes (local_id, owner_session_id, user_id, name, prompt, intent, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(id, ownerSessionId, userId, input.name, input.prompt, input.intent, now, now);
 
   return {
     localId: id,
@@ -749,12 +802,20 @@ export function updateOwnedRecipe(
   patch: { name?: string; prompt?: string; intent?: CreativeIntent },
 ): RecipeDTO {
   const db = getDb();
-  const existing = db
-    .prepare(
-      `SELECT local_id, owner_session_id, name, prompt, intent, created_at, updated_at
-       FROM recipes WHERE local_id = ? AND owner_session_id = ?`,
-    )
-    .get(recipeId, ownerSessionId) as unknown as RecipeRow | undefined;
+  const userId = getSessionUserId(ownerSessionId);
+  const existing = (userId
+    ? db
+        .prepare(
+          `SELECT local_id, owner_session_id, name, prompt, intent, created_at, updated_at
+           FROM recipes WHERE local_id = ? AND (owner_session_id = ? OR user_id = ?)`,
+        )
+        .get(recipeId, ownerSessionId, userId)
+    : db
+        .prepare(
+          `SELECT local_id, owner_session_id, name, prompt, intent, created_at, updated_at
+           FROM recipes WHERE local_id = ? AND owner_session_id = ?`,
+        )
+        .get(recipeId, ownerSessionId)) as unknown as RecipeRow | undefined;
   if (!existing) {
     throw new AppError({ status: 404, code: "RECIPE_NOT_FOUND", message: "Saved recipe not found." });
   }
@@ -762,10 +823,13 @@ export function updateOwnedRecipe(
   const name = patch.name ?? existing.name;
   const prompt = patch.prompt ?? existing.prompt;
   const intent = patch.intent ?? existing.intent;
-  db.prepare(
-    `UPDATE recipes SET name = ?, prompt = ?, intent = ?, updated_at = ?
-     WHERE local_id = ? AND owner_session_id = ?`,
-  ).run(name, prompt, intent, now, recipeId, ownerSessionId);
+  db.prepare("UPDATE recipes SET name = ?, prompt = ?, intent = ?, updated_at = ? WHERE local_id = ?").run(
+    name,
+    prompt,
+    intent,
+    now,
+    recipeId,
+  );
 
   return {
     localId: recipeId,
@@ -779,9 +843,10 @@ export function updateOwnedRecipe(
 
 export function deleteOwnedRecipe(ownerSessionId: string, recipeId: string): void {
   const db = getDb();
-  const info = db
-    .prepare("DELETE FROM recipes WHERE local_id = ? AND owner_session_id = ?")
-    .run(recipeId, ownerSessionId);
+  const userId = getSessionUserId(ownerSessionId);
+  const info = userId
+    ? db.prepare("DELETE FROM recipes WHERE local_id = ? AND (owner_session_id = ? OR user_id = ?)").run(recipeId, ownerSessionId, userId)
+    : db.prepare("DELETE FROM recipes WHERE local_id = ? AND owner_session_id = ?").run(recipeId, ownerSessionId);
   if (Number(info.changes) === 0) {
     throw new AppError({ status: 404, code: "RECIPE_NOT_FOUND", message: "Saved recipe not found." });
   }
@@ -789,29 +854,35 @@ export function deleteOwnedRecipe(ownerSessionId: string, recipeId: string): voi
 
 export function listOwnedLibraryArtifacts(ownerSessionId: string, limit = 60): LibraryArtifactDTO[] {
   const db = getDb();
-  const rows = db
-    .prepare(
-      `SELECT a.local_id, a.local_response_id, a.conversation_id, a.owner_session_id,
+  const userId = getSessionUserId(ownerSessionId);
+  const query = `SELECT a.local_id, a.local_response_id, a.conversation_id, a.owner_session_id,
               a.provider_artifact_id, a.revision, a.kind, a.title, a.files_json, a.error,
               a.created_at, a.updated_at,
               c.title AS conversation_title,
+              r.final_artifact_ids_json AS final_ids_json,
               (SELECT m.text FROM messages m
                WHERE m.local_response_id = a.local_response_id AND m.role = 'user'
                ORDER BY m.created_at ASC LIMIT 1) AS prompt_hint
        FROM artifacts a
        JOIN conversations c ON c.local_id = a.conversation_id
-       WHERE a.owner_session_id = ? AND c.archived_at IS NULL
+       LEFT JOIN responses r ON r.local_id = a.local_response_id
+       WHERE ${userId ? "(a.owner_session_id = ? OR c.user_id = ?)" : "a.owner_session_id = ?"} AND c.archived_at IS NULL
        ORDER BY a.created_at DESC, a.rowid DESC
-       LIMIT ?`,
-    )
-    .all(ownerSessionId, Math.min(Math.max(limit, 1), 120)) as unknown as Array<
-    ArtifactRow & { conversation_title: string; prompt_hint: string | null }
+       LIMIT ?`;
+  const rows = (userId
+    ? db.prepare(query).all(ownerSessionId, userId, Math.min(Math.max(limit, 1), 120))
+    : db.prepare(query).all(ownerSessionId, Math.min(Math.max(limit, 1), 120))) as unknown as Array<
+    ArtifactRow & { conversation_title: string; final_ids_json: string | null; prompt_hint: string | null }
   >;
 
-  return rows.map((row) => ({
-    ...mapArtifactRow(row),
-    conversationId: row.conversation_id,
-    conversationTitle: row.conversation_title,
-    promptHint: row.prompt_hint ?? undefined,
-  }));
+  return rows.map((row) => {
+    const finalIds = safeJsonParse<string[]>(row.final_ids_json, []);
+    return {
+      ...mapArtifactRow(row),
+      isFinal: finalIds.includes(row.local_id),
+      conversationId: row.conversation_id,
+      conversationTitle: row.conversation_title,
+      promptHint: row.prompt_hint ?? undefined,
+    };
+  });
 }

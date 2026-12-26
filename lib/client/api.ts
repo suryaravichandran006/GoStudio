@@ -1,14 +1,22 @@
 import type {
+  AccountDTO,
+  AgentModelOptionDTO,
   AnswerInputPayload,
   ApiErrorDTO,
   ArtifactDTO,
   ConversationDetailDTO,
   ConversationSummaryDTO,
   CreativeIntent,
+  GenerationSettingsDTO,
+  GenerationSummaryDTO,
   LibraryArtifactDTO,
+  PlanBlockDTO,
   RecipeDTO,
   ResponseSnapshotDTO,
   SessionStatusDTO,
+  ShareCommentDTO,
+  ShareLinkDTO,
+  SharedConversationDTO,
   StreamEventPayload,
   UploadedReferenceDTO,
 } from "@/lib/shared/contracts";
@@ -130,6 +138,7 @@ export async function sendMessage(
       | { kind: "url"; url: string; label?: string }
       | { kind: "artifact"; artifactId: string }
     >;
+    settings?: GenerationSettingsDTO;
   },
 ): Promise<{ conversationId: string; localResponseId: string; snapshot: ResponseSnapshotDTO; replayed: boolean }> {
   return requestJson(`/api/conversations/${conversationId}/messages`, {
@@ -229,6 +238,134 @@ export async function deleteRecipe(id: string): Promise<void> {
   await requestJson<{ deleted: boolean }>(`/api/recipes/${id}`, {
     method: "DELETE",
   });
+}
+
+export async function listAgentModels(): Promise<{ models: AgentModelOptionDTO[]; available: boolean }> {
+  return requestJson("/api/models", { cache: "no-store" });
+}
+
+export async function selectFinalArtifacts(
+  responseId: string,
+  payload: { artifactIds: string[]; expectedSequenceNumber: number },
+): Promise<ResponseSnapshotDTO> {
+  const res = await requestJson<{ response: ResponseSnapshotDTO }>(
+    `/api/responses/${responseId}/select-final`,
+    { method: "POST", body: JSON.stringify(payload) },
+  );
+  return res.response;
+}
+
+export async function updatePlan(
+  planId: string,
+  payload: {
+    conversationId: string;
+    expectedRevision: number;
+    title?: string;
+    steps: Array<{
+      id?: string;
+      label: string;
+      endpointId?: string | null;
+      modelPinned: boolean;
+      requiresApproval: boolean;
+    }>;
+  },
+): Promise<PlanBlockDTO> {
+  const res = await requestJson<{ plan: PlanBlockDTO }>(`/api/plans/${encodeURIComponent(planId)}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+  return res.plan;
+}
+
+export async function runPlan(
+  planId: string,
+  payload: { conversationId: string; expectedRevision: number },
+): Promise<ResponseSnapshotDTO> {
+  const res = await requestJson<{ response: ResponseSnapshotDTO }>(
+    `/api/plans/${encodeURIComponent(planId)}/run`,
+    { method: "POST", body: JSON.stringify(payload) },
+  );
+  return res.response;
+}
+
+export async function getConversationSummary(conversationId: string): Promise<GenerationSummaryDTO | null> {
+  const res = await requestJson<{ summary: GenerationSummaryDTO | null }>(
+    `/api/conversations/${conversationId}/summary`,
+    { cache: "no-store" },
+  );
+  return res.summary;
+}
+
+export async function getShareLink(conversationId: string): Promise<ShareLinkDTO | null> {
+  const res = await requestJson<{ share: ShareLinkDTO | null }>(
+    `/api/conversations/${conversationId}/share`,
+    { cache: "no-store" },
+  );
+  return res.share;
+}
+
+export async function createShareLink(conversationId: string): Promise<ShareLinkDTO> {
+  const res = await requestJson<{ share: ShareLinkDTO }>(
+    `/api/conversations/${conversationId}/share`,
+    { method: "POST" },
+  );
+  return res.share;
+}
+
+export async function revokeShareLink(conversationId: string): Promise<void> {
+  await requestJson<{ revoked: boolean }>(`/api/conversations/${conversationId}/share`, {
+    method: "DELETE",
+  });
+}
+
+export async function getSharedConversation(token: string): Promise<SharedConversationDTO> {
+  const res = await requestJson<{ shared: SharedConversationDTO }>(
+    `/api/share/${encodeURIComponent(token)}`,
+    { cache: "no-store" },
+  );
+  return res.shared;
+}
+
+export async function postShareComment(
+  token: string,
+  payload: { authorName: string; body: string },
+): Promise<ShareCommentDTO> {
+  const res = await requestJson<{ comment: ShareCommentDTO }>(
+    `/api/share/${encodeURIComponent(token)}/comments`,
+    { method: "POST", body: JSON.stringify(payload) },
+  );
+  return res.comment;
+}
+
+export async function registerAccount(payload: {
+  email: string;
+  displayName: string;
+  password: string;
+}): Promise<AccountDTO> {
+  const res = await requestJson<{ account: AccountDTO }>("/api/account", {
+    method: "POST",
+    body: JSON.stringify({ action: "register", ...payload }),
+  });
+  return res.account;
+}
+
+export async function loginAccount(payload: { email: string; password: string }): Promise<AccountDTO> {
+  const res = await requestJson<{ account: AccountDTO }>("/api/account", {
+    method: "POST",
+    body: JSON.stringify({ action: "login", ...payload }),
+  });
+  return res.account;
+}
+
+export async function logoutAccount(): Promise<void> {
+  await requestJson<{ account: null }>("/api/account", {
+    method: "POST",
+    body: JSON.stringify({ action: "logout" }),
+  });
+}
+
+export async function deleteAccountData(): Promise<{ deletedConversations: number; deletedRecipes: number }> {
+  return requestJson("/api/account", { method: "DELETE" });
 }
 
 /**
